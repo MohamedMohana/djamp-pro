@@ -176,7 +176,8 @@ pub async fn get_helper_status() -> Result<Value, String> {
 
 #[tauri::command]
 pub async fn install_helper() -> Result<CommandResult, String> {
-    sidecar::post_json("/api/helper/install", &json!({})).await
+    // Answers only once the administrator password prompt is closed.
+    sidecar::post_json_slow("/api/helper/install", &json!({})).await
 }
 
 #[tauri::command]
