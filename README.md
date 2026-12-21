@@ -52,7 +52,7 @@ Point it at a project folder and it detects the framework — `manage.py` + sett
 - 🗂️ **Multi-project control panel** — add existing Django, FastAPI, or Flask projects from disk and run them concurrently, virtual-host style.
 - 🔍 **Auto-detection** — finds `manage.py` + settings modules (Django) or the app object like `main:app` (FastAPI/Flask/ASGI/WSGI) for you.
 - 🐍 **Multi-framework** — Django runs via `runserver`, FastAPI and generic ASGI/WSGI apps via `uvicorn` (with proxy headers so apps see `https://`), Flask via `flask run`; migrations work through Django, Alembic, or Flask-Migrate.
-- 📦 **Zero-setup bootstrap** — the managed `uv` runtime installs from `requirements.txt` or syncs `uv.lock` projects, and auto-installs the dev server (`uvicorn`/`flask`) when a project doesn't list it.
+- 📦 **Zero-setup environments** — press Start and DJAMP PRO works out what the project needs and builds its own `uv` environment: from `requirements.txt`, `uv.lock`, `pyproject.toml`, Poetry, Pipenv, or conda files, or from the code itself when nothing is declared. Projects that ran in a conda environment keep the versions they had. [How it works](docs/PYTHON_ENVIRONMENTS.md).
 - 🌐 **Domain-first workflow** — per-project primary domain + aliases (e.g. `myapp.test`, `api.myapp.test`), synced into `/etc/hosts` behind a scoped managed block.
 - 🔒 **Trusted local HTTPS** — a DJAMP-managed root CA issues per-domain certificates; Caddy serves TLS automatically.
 - ⚡ **Flexible runtimes** — `uv` (recommended), `conda`, system Python, or a custom interpreter path — per project.
@@ -289,6 +289,7 @@ Releases follow semantic tags (`vMAJOR.MINOR.PATCH`); see the [Releases page](ht
 |---|---|
 | [Quickstart (5 min)](docs/QUICKSTART_5_MIN.md) | Fastest path from clone to a running project |
 | [macOS install](docs/INSTALL_MACOS.md) | Requirements, first launch, and setup on macOS |
+| [Python environments](docs/PYTHON_ENVIRONMENTS.md) | How each project gets its packages and its Python |
 | [Architecture](docs/ARCHITECTURE.md) | How the desktop app, sidecar, and helper fit together |
 | [Build](docs/BUILD.md) | Building and packaging installers |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) · [FAQ](docs/FAQs.md) | Fixes and common questions |

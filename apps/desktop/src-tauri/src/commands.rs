@@ -58,7 +58,7 @@ pub async fn delete_project(id: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn start_project(id: String) -> Result<Value, String> {
-    sidecar::post_json(&format!("/api/projects/{id}/start"), &json!({})).await
+    sidecar::post_json_slow(&format!("/api/projects/{id}/start"), &json!({})).await
 }
 
 #[tauri::command]
@@ -69,18 +69,18 @@ pub async fn stop_project(id: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn restart_project(id: String) -> Result<(), String> {
-    let _: Value = sidecar::post_json(&format!("/api/projects/{id}/restart"), &json!({})).await?;
+    let _: Value = sidecar::post_json_slow(&format!("/api/projects/{id}/restart"), &json!({})).await?;
     Ok(())
 }
 
 #[tauri::command]
 pub async fn run_migrate(project_id: String) -> Result<CommandResult, String> {
-    sidecar::post_json(&format!("/api/projects/{project_id}/migrate"), &json!({})).await
+    sidecar::post_json_slow(&format!("/api/projects/{project_id}/migrate"), &json!({})).await
 }
 
 #[tauri::command]
 pub async fn run_collectstatic(project_id: String) -> Result<CommandResult, String> {
-    sidecar::post_json(&format!("/api/projects/{project_id}/collectstatic"), &json!({})).await
+    sidecar::post_json_slow(&format!("/api/projects/{project_id}/collectstatic"), &json!({})).await
 }
 
 #[tauri::command]
@@ -98,7 +98,7 @@ pub async fn create_superuser(
 
 #[tauri::command]
 pub async fn run_tests(project_id: String) -> Result<CommandResult, String> {
-    sidecar::post_json(&format!("/api/projects/{project_id}/test"), &json!({})).await
+    sidecar::post_json_slow(&format!("/api/projects/{project_id}/test"), &json!({})).await
 }
 
 /// Run a shell command in a new Terminal window. AppleScript string literals
@@ -272,7 +272,7 @@ pub async fn detect_django_project(path: String) -> Result<DetectionResult, Stri
 
 #[tauri::command]
 pub async fn create_venv(path: String, python_version: String) -> Result<(), String> {
-    let _: Value = sidecar::post_json(
+    let _: Value = sidecar::post_json_slow(
         "/api/utilities/create-venv",
         &json!({ "path": path, "pythonVersion": python_version }),
     )
@@ -282,7 +282,7 @@ pub async fn create_venv(path: String, python_version: String) -> Result<(), Str
 
 #[tauri::command]
 pub async fn install_dependencies(project_id: String) -> Result<CommandResult, String> {
-    sidecar::post_json(
+    sidecar::post_json_slow(
         "/api/utilities/install-dependencies",
         &json!({ "projectId": project_id }),
     )

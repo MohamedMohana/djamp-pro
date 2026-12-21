@@ -12,6 +12,12 @@ Yes. Each project has its own app port and domain mapping.
 
 Yes. Runtime adapters support `uv` default plus `conda` and system/custom interpreters.
 
+A conda project can also move to `uv`. When its runtime changes from conda to uv, the next start builds a `uv` environment with the versions the conda environment has. The conda environment is not changed, so you can go back. See [Python environments](PYTHON_ENVIRONMENTS.md).
+
+## My project has no `requirements.txt`. Does it still run?
+
+Yes. DJAMP PRO reads what your code uses and installs that. See [Python environments](PYTHON_ENVIRONMENTS.md).
+
 ## Can I override public domains like `google.com` locally?
 
 Yes, via domain override mode. This is local-only and potentially dangerous.

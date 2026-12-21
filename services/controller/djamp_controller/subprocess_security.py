@@ -237,6 +237,7 @@ def _run_blocking(
     cwd: Path,
     env: Optional[Dict[str, str]] = None,
     input_text: Optional[str] = None,
+    timeout: Optional[float] = None,
 ) -> CommandResult:
     try:
         safe_cwd = cwd.expanduser().resolve()
@@ -267,12 +268,15 @@ def _run_blocking(
             text=True,
             capture_output=True,
             check=False,
+            timeout=timeout,
         )
         return CommandResult(
             success=result.returncode == 0,
             output=result.stdout,
             error=result.stderr,
         )
+    except subprocess.TimeoutExpired:
+        return CommandResult(success=False, output="", error=f"Timed out after {timeout:g} seconds")
     except Exception as exc:
         return CommandResult(success=False, output="", error=str(exc))
 
