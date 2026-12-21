@@ -31,8 +31,8 @@ export interface FormContext {
   reservedPorts: readonly number[];
 }
 
-/** The controller, and the databases DJAMP PRO runs. */
-const OWN_PORTS = [8765, 54329, 33069, 6389];
+/** The controller, and the services DJAMP PRO can run (docs/SERVICES.md). */
+const OWN_PORTS = [8765, 54329, 33069, 6389, 6343, 6344, 18000];
 const FIRST_PROJECT_PORT = 8001;
 
 const LABEL = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
@@ -130,6 +130,7 @@ export function checkDraft(
   const domain = normalizeDomain(draft.domain);
   const aliases = splitAliases(draft.aliases);
   const port = Number(draft.port);
+  const stored = context.projects.find((project) => project.id === context.projectId);
 
   // The web proxy refuses its whole configuration when two sites share a name.
   const owner = (name: string) =>
@@ -159,7 +160,8 @@ export function checkDraft(
 
   if (!/^\d+$/.test(draft.port.trim()) || port < 1024 || port > 65535) {
     errors.port = t.portInvalid;
-  } else if (context.reservedPorts.includes(port)) {
+  } else if (context.reservedPorts.includes(port) && port !== stored?.port) {
+    // A project may keep such a port, because the service it is for may never be used.
     errors.port = t.portReserved;
   }
 
