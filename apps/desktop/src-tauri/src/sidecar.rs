@@ -26,6 +26,10 @@ const BUNDLED_CONTROLLER_NAME: &str = if cfg!(target_os = "windows") {
 // binary of the frozen controller the first time it runs. Later starts take
 // well under a second, and the wait ends early if the controller exits.
 const SIDECAR_STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
+// For work that takes as long as the project needs: a first start downloads
+// Python and packages, and migrations and tests run the project's own code. If the
+// controller goes away, the request fails at once whatever the limit is.
+const SLOW_REQUEST_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 static SIDECAR_PROCESS: Lazy<Mutex<Option<Child>>> = Lazy::new(|| Mutex::new(None));
 static RESOURCE_DIR: OnceCell<Option<PathBuf>> = OnceCell::new();
 static HTTP_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
@@ -371,11 +375,15 @@ async fn request_json(
     method: reqwest::Method,
     path: &str,
     body: Option<Value>,
+    timeout: Option<Duration>,
 ) -> Result<Value, String> {
     let url = format!("{SIDECAR_BASE}{path}");
     let mut req = HTTP_CLIENT.request(method, url);
     if let Some(payload) = body {
         req = req.json(&payload);
+    }
+    if let Some(limit) = timeout {
+        req = req.timeout(limit);
     }
 
     let resp = req.send().await.map_err(|err| format!("request failed: {err}"))?;
@@ -464,27 +472,40 @@ pub async fn ensure_sidecar_started() -> Result<(), String> {
 
 pub async fn get_json<T: DeserializeOwned>(path: &str) -> Result<T, String> {
     ensure_sidecar_started().await?;
-    let value = request_json(reqwest::Method::GET, path, None).await?;
+    let value = request_json(reqwest::Method::GET, path, None, None).await?;
     serde_json::from_value(value).map_err(|err| format!("response decode failed: {err}"))
 }
 
 pub async fn post_json<B: Serialize, T: DeserializeOwned>(path: &str, body: &B) -> Result<T, String> {
+    post_json_within(path, body, None).await
+}
+
+/// `post_json` for calls that may take minutes to answer.
+pub async fn post_json_slow<B: Serialize, T: DeserializeOwned>(path: &str, body: &B) -> Result<T, String> {
+    post_json_within(path, body, Some(SLOW_REQUEST_TIMEOUT)).await
+}
+
+async fn post_json_within<B: Serialize, T: DeserializeOwned>(
+    path: &str,
+    body: &B,
+    timeout: Option<Duration>,
+) -> Result<T, String> {
     ensure_sidecar_started().await?;
     let payload = serde_json::to_value(body).map_err(|err| format!("encode body failed: {err}"))?;
-    let value = request_json(reqwest::Method::POST, path, Some(payload)).await?;
+    let value = request_json(reqwest::Method::POST, path, Some(payload), timeout).await?;
     serde_json::from_value(value).map_err(|err| format!("response decode failed: {err}"))
 }
 
 pub async fn patch_json<B: Serialize, T: DeserializeOwned>(path: &str, body: &B) -> Result<T, String> {
     ensure_sidecar_started().await?;
     let payload = serde_json::to_value(body).map_err(|err| format!("encode body failed: {err}"))?;
-    let value = request_json(reqwest::Method::PATCH, path, Some(payload)).await?;
+    let value = request_json(reqwest::Method::PATCH, path, Some(payload), None).await?;
     serde_json::from_value(value).map_err(|err| format!("response decode failed: {err}"))
 }
 
 pub async fn delete(path: &str) -> Result<(), String> {
     ensure_sidecar_started().await?;
-    let _ = request_json(reqwest::Method::DELETE, path, None).await?;
+    let _ = request_json(reqwest::Method::DELETE, path, None, None).await?;
     Ok(())
 }
 
