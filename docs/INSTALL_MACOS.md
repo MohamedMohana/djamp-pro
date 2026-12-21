@@ -27,11 +27,13 @@ An app opened from Finder, the Dock, or Spotlight does not get the `PATH` your s
 3. For `uv`, where its own installer puts it: `~/.local/bin`, or `~/.cargo/bin` for versions before 0.5.
 4. For `conda`, the default install folders: `miniconda3`, `anaconda3`, or `miniforge3` in your home folder, and `miniconda3` or `anaconda3` in `~/opt` or `/opt`.
 
+It uses a tool only if the tool itself, not just a link to it, is in your home folder, `/opt`, `/usr/local/bin`, or one of macOS's own directories. The `psql` inside Postgres.app, for example, is not used.
+
 Homebrew does not link every formula into `/opt/homebrew/bin`, and its current PostgreSQL versions are among those it leaves out. Link yours once, for example with `brew link postgresql@17`.
 
-When the app is opened this way, your projects get `~/.local/bin`, `~/.cargo/bin`, Homebrew's directories, and `/usr/local/bin` on their `PATH`, ahead of macOS's own. The **System** runtime therefore uses Homebrew's `python3` if you have one, as it would in a terminal, and Apple's if you do not.
+When the app is opened this way, your projects get `~/.local/bin`, `~/.cargo/bin`, Homebrew's directories, and `/usr/local/bin` on their `PATH`, in that order and ahead of macOS's own. The **System** runtime starts a project with the first `python3` in these directories, and with Apple's only if they have none.
 
-A directory that only your shell profile adds is not seen, for example one that belongs to `pyenv` or `nvm`. If you need one, or a tool is installed somewhere else, quit the app and start it from a terminal, which passes the terminal's `PATH` on:
+A directory that only your shell profile adds is not seen, for example one that belongs to `pyenv` or `nvm`. If you need one, quit the app and start it from a terminal, which passes the terminal's `PATH` on:
 
 ```bash
 open -a "DJAMP PRO"
