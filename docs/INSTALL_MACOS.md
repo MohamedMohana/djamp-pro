@@ -20,7 +20,26 @@ Optional, depending on what you use: PostgreSQL client tools (`psql`, `pg_isread
 
 #### Where the app looks for tools
 
-An app opened from Finder does not get the `PATH` your shell profile sets up. DJAMP PRO looks for `uv`, `conda`, `caddy`, and the database tools on the `PATH` it was started with and in `/opt/homebrew/bin` and `/usr/local/bin`. Tools installed with Homebrew are found. A tool that lives only in a directory your shell adds to `PATH` is not: the standalone `uv` installer, for example, puts `uv` in `~/.local/bin`. Install such a tool with Homebrew, or link it into `/usr/local/bin`.
+An app opened from Finder, the Dock, or Spotlight does not get the `PATH` your shell profile sets up, only macOS's own directories, and DJAMP PRO does not read your profile. It looks for `uv`, `conda`, `caddy`, and the database tools in this order:
+
+1. The `PATH` it was started with.
+2. `/usr/local/bin` and `/opt/homebrew/bin`.
+3. For `uv`, where its own installer puts it: `~/.local/bin`, or `~/.cargo/bin` for versions before 0.5.
+4. For `conda`, the default install folders: `miniconda3`, `anaconda3`, or `miniforge3` in your home folder, and `miniconda3` or `anaconda3` in `~/opt` or `/opt`.
+
+It uses a tool only if the tool itself, not just a link to it, is in your home folder, `/opt`, `/usr/local/bin`, or one of macOS's own directories. The `psql` inside Postgres.app, for example, is not used.
+
+Homebrew does not link every formula into `/opt/homebrew/bin`, and its current PostgreSQL versions are among those it leaves out. Link yours once, for example with `brew link postgresql@17`.
+
+When the app is opened this way, your projects get `~/.local/bin`, `~/.cargo/bin`, Homebrew's directories, and `/usr/local/bin` on their `PATH`, in that order and ahead of macOS's own. The **System** runtime starts a project with the first `python3` in these directories, and with Apple's only if they have none.
+
+A directory that only your shell profile adds is not seen, for example one that belongs to `pyenv` or `nvm`. If you need one, quit the app and start it from a terminal, which passes the terminal's `PATH` on:
+
+```bash
+open -a "DJAMP PRO"
+```
+
+To have a single tool found every time, link it into `/usr/local/bin` instead.
 
 ### Download and verify
 
