@@ -99,9 +99,14 @@ def test_frozen_controller_lands_where_the_desktop_app_looks() -> None:
     # The bundle copies services/controller/dist/<COLLECT name> ...
     tauri_conf = json.loads((TAURI_DIR / "tauri.conf.json").read_text(encoding="utf-8"))
     bundled = tauri_conf["bundle"]["macOS"]["files"]
-    assert len(bundled) == 1
-    (destination, source), = bundled.items()
-    assert (TAURI_DIR / source).resolve() == CONTROLLER_DIR / "dist" / frozen_dir
+    frozen_output = CONTROLLER_DIR / "dist" / frozen_dir
+    destinations = [
+        destination
+        for destination, source in bundled.items()
+        if (TAURI_DIR / source).resolve() == frozen_output
+    ]
+    assert len(destinations) == 1, f"the bundle must copy {frozen_output} exactly once"
+    destination = destinations[0]
 
     # ... to the place sidecar.rs resolves at runtime.
     sidecar = (TAURI_DIR / "src" / "sidecar.rs").read_text(encoding="utf-8")

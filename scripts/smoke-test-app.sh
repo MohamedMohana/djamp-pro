@@ -56,7 +56,7 @@ if [[ -e "$HELPER_SOCKET" && "${DJAMP_SMOKE_ALLOW_HELPER:-}" != "1" ]]; then
 fi
 
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/djamp-smoke.XXXXXX")"
-work_dir="$(cd "$work_dir" && pwd -P)"
+[[ -n "$work_dir" && -d "$work_dir" ]] || fail "could not create a temporary directory"
 mount_point=""
 app_pid=""
 controller_pid=""
@@ -103,7 +103,11 @@ case "$input" in
     ;;
 esac
 
+# The app reports its own location with symlinks resolved (the temporary
+# directory is usually behind one), so compare against the resolved path.
+install_dir="$(cd "$install_dir" && pwd -P)"
 app="$(find "$install_dir" -maxdepth 1 -name '*.app' -print -quit)"
+[[ -n "$app" ]] || fail "no .app was installed from $input"
 info_plist="$app/Contents/Info.plist"
 executable_name="$(plutil -extract CFBundleExecutable raw "$info_plist")"
 bundle_version="$(plutil -extract CFBundleShortVersionString raw "$info_plist")"
