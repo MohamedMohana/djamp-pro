@@ -4,6 +4,10 @@
 
 MVP is non-Docker by design. It manages local runtimes/services directly.
 
+## Which databases can DJAMP PRO run?
+
+PostgreSQL (with pgvector), MySQL, and Redis. They come from Homebrew and run on their own ports with their own data, next to any database you already have. See [Local services](SERVICES.md).
+
 ## Can I run multiple Django projects at once?
 
 Yes. Each project has its own app port and domain mapping.
