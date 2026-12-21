@@ -2,6 +2,7 @@ import type { Messages } from '../i18n';
 import type { Project } from '../types';
 
 export type DomainMode = NonNullable<Project['domainMode']>;
+export type RuntimeMode = NonNullable<Project['runtimeMode']>;
 
 /** The settings of a project that can be changed, as they are being typed. */
 export interface ProjectDraft {
@@ -16,6 +17,9 @@ export interface ProjectDraft {
   port: string;
   settingsModule: string;
   appModule: string;
+  runtimeMode: RuntimeMode;
+  condaEnv: string;
+  customInterpreter: string;
 }
 
 export type DraftErrors = Partial<Record<keyof ProjectDraft, string>>;
@@ -45,6 +49,9 @@ export function draftOf(project: Project): ProjectDraft {
     port: String(project.port),
     settingsModule: project.settingsModule,
     appModule: project.appModule ?? '',
+    runtimeMode: project.runtimeMode ?? 'uv',
+    condaEnv: project.condaEnv ?? '',
+    customInterpreter: project.customInterpreter ?? '',
   };
 }
 
@@ -155,6 +162,13 @@ export function checkDraft(
     errors.appModule = t.moduleRequired;
   }
 
+  if (draft.runtimeMode === 'conda' && !draft.condaEnv.trim()) {
+    errors.condaEnv = t.condaRequired;
+  }
+  if (draft.runtimeMode === 'custom' && !draft.customInterpreter.trim()) {
+    errors.customInterpreter = t.interpreterRequired;
+  }
+
   return errors;
 }
 
@@ -170,11 +184,17 @@ export function changesOf(project: Project, draft: ProjectDraft): Partial<Projec
     port: Number(draft.port),
     settingsModule: draft.settingsModule.trim(),
     appModule: draft.appModule.trim(),
+    runtimeMode: draft.runtimeMode,
+    condaEnv: draft.condaEnv.trim(),
+    customInterpreter: draft.customInterpreter.trim(),
   };
   const current: Partial<Project> = {
     ...project,
     domainMode: project.domainMode ?? 'local_only',
     appModule: project.appModule ?? '',
+    runtimeMode: project.runtimeMode ?? 'uv',
+    condaEnv: project.condaEnv ?? '',
+    customInterpreter: project.customInterpreter ?? '',
   };
   return Object.fromEntries(
     Object.entries(next).filter(

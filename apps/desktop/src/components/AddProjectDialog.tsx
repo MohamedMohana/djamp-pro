@@ -7,7 +7,7 @@ import { allowPublicDomains } from '../services/publicDomains';
 import { projectStore, useProjects, useServices } from '../state';
 import type { NewProject } from '../state/projects';
 import { useToast } from '../toast';
-import type { DatabaseConfig, DetectionResult, Framework, Project } from '../types';
+import type { DatabaseConfig, DetectionResult, Framework } from '../types';
 import { cn, extractErrorMessage, withTimeout } from '../utils';
 import {
   checkDraft,
@@ -22,6 +22,7 @@ import {
   type DomainMode,
   type ProjectDraft,
 } from '../utils/projectForm';
+import RuntimeFields from './RuntimeFields';
 import Spinner from './Spinner';
 import Button from './ui/Button';
 import Code from './ui/Code';
@@ -33,11 +34,9 @@ import Select from './ui/Select';
 import Switch from './ui/Switch';
 import TextField from './ui/TextField';
 
-type RuntimeMode = NonNullable<Project['runtimeMode']>;
 type DatabaseType = DatabaseConfig['type'];
 
 const FRAMEWORKS: Framework[] = ['django', 'fastapi', 'flask', 'asgi', 'wsgi'];
-const RUNTIMES: RuntimeMode[] = ['uv', 'conda', 'system', 'custom'];
 const DATABASE_PORTS: Record<DatabaseType, number> = { postgres: 54329, mysql: 33069, none: 0 };
 const DATABASES: DatabaseType[] = ['postgres', 'mysql', 'none'];
 const DETECTION_TIMEOUT_MS = 12_000;
@@ -45,9 +44,6 @@ const DETECTION_TIMEOUT_MS = 12_000;
 interface NewProjectForm extends ProjectDraft {
   framework: Framework;
   databaseType: DatabaseType;
-  runtimeMode: RuntimeMode;
-  condaEnv: string;
-  customInterpreter: string;
 }
 
 const folderName = (path: string) => path.split(/[/\\]/).filter(Boolean).pop() ?? '';
@@ -155,14 +151,7 @@ export default function AddProjectDialog({ onClose, onAdded }: AddProjectDialogP
   };
 
   const errors = form ? checkDraft(form, isDjango, context, t.form) : {};
-  const runtimeError =
-    form?.runtimeMode === 'conda' && !form.condaEnv.trim()
-      ? t.form.condaRequired
-      : form?.runtimeMode === 'custom' && !form.customInterpreter.trim()
-        ? t.form.interpreterRequired
-        : undefined;
   const shown = checked ? errors : {};
-  const shownRuntimeError = checked ? runtimeError : undefined;
   const twin = form && sharesPortWith(Number(form.port), context);
 
   // One candidate needs no decision, so the module moves to the other options.
@@ -174,9 +163,9 @@ export default function AddProjectDialog({ onClose, onAdded }: AddProjectDialogP
       return;
     }
     setChecked(true);
-    const hidden = errors.aliases || errors.port || runtimeError || (moduleIsClear && errors.appModule);
-    if (Object.keys(errors).length > 0 || runtimeError) {
-      if (hidden) {
+    if (Object.keys(errors).length > 0) {
+      const { aliases, port, condaEnv, customInterpreter, appModule } = errors;
+      if (aliases || port || condaEnv || customInterpreter || (moduleIsClear && appModule)) {
         setMoreOpen(true);
       }
       return;
@@ -509,49 +498,7 @@ export default function AddProjectDialog({ onClose, onAdded }: AddProjectDialogP
                   className="max-w-[7rem]"
                 />
               </FormRow>
-              <FormRow label={t.python.runsWith} id={id('runtime')}>
-                <Select
-                  id={id('runtime')}
-                  value={form.runtimeMode}
-                  onChange={(event) => edit({ runtimeMode: event.target.value as RuntimeMode })}
-                >
-                  {RUNTIMES.map((runtime) => (
-                    <option key={runtime} value={runtime}>
-                      {words.runtimeOptions[runtime]}
-                    </option>
-                  ))}
-                </Select>
-              </FormRow>
-              {form.runtimeMode === 'conda' && (
-                <FormRow label={t.python.condaEnv} id={id('conda')} error={shownRuntimeError}>
-                  <TextField
-                    id={id('conda')}
-                    code
-                    value={form.condaEnv}
-                    onChange={(condaEnv) => edit({ condaEnv })}
-                    placeholder="my-env"
-                    invalid={Boolean(shownRuntimeError)}
-                  />
-                </FormRow>
-              )}
-              {(form.runtimeMode === 'system' || form.runtimeMode === 'custom') && (
-                <FormRow
-                  label={t.python.interpreter}
-                  id={id('interpreter')}
-                  error={shownRuntimeError}
-                  hint={form.runtimeMode === 'system' ? words.interpreterSystemHint : undefined}
-                >
-                  <TextField
-                    id={id('interpreter')}
-                    code
-                    value={form.customInterpreter}
-                    onChange={(customInterpreter) => edit({ customInterpreter })}
-                    placeholder={form.runtimeMode === 'custom' ? '/path/to/python' : 'python3'}
-                    invalid={Boolean(shownRuntimeError)}
-                    hinted={form.runtimeMode === 'system'}
-                  />
-                </FormRow>
-              )}
+              <RuntimeFields idPrefix={baseId} draft={form} errors={shown} edit={edit} />
               <FormRow label={t.python.debug} id={id('debug')} className="items-center">
                 <span className="flex items-center gap-3 py-1.5">
                   <Switch id={id('debug')} checked={form.debug} onChange={(debug) => edit({ debug })} />

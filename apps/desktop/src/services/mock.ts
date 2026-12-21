@@ -18,6 +18,7 @@ import type { DjampApi } from './api';
  *   lost          the controller goes away after 6 seconds and comes back later
  *   start-fails   every start fails with a traceback
  *   no-uv         every start fails because `uv` is missing
+ *   no-conda      Conda projects do not start because `conda` is missing
  *   port-in-use   another program takes the port of a stopped project before it starts
  *   long-start    a start outlives the host's 45-second limit, then works
  *   crashed       a running project no longer answers
@@ -250,6 +251,10 @@ export function createMockApi(): DjampApi {
     if (is('no-uv')) {
       await delay(500);
       return refuse('`uv` is not installed or not in PATH');
+    }
+    if (is('no-conda') && project.runtimeMode === 'conda') {
+      await delay(500);
+      return refuse('Conda runtime selected but `conda` is not in PATH');
     }
     failedLogs.delete(project.id);
     await delay(700);

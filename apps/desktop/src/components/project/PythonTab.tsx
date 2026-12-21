@@ -1,6 +1,7 @@
 import { useI18n } from '../../i18n';
+import RuntimeFields from '../RuntimeFields';
 import Card from '../ui/Card';
-import Code, { LongCode } from '../ui/Code';
+import { LongCode } from '../ui/Code';
 import FormRow from '../ui/FormRow';
 import Switch from '../ui/Switch';
 import TextField from '../ui/TextField';
@@ -9,7 +10,6 @@ import type { ProjectTabProps } from './tabProps';
 export default function PythonTab({ project, draft, errors, edit }: ProjectTabProps) {
   const { t } = useI18n();
   const isDjango = (project.framework ?? 'django') === 'django';
-  const runtime = project.runtimeMode ?? 'uv';
 
   return (
     <div className="space-y-4">
@@ -64,21 +64,9 @@ export default function PythonTab({ project, draft, errors, edit }: ProjectTabPr
       </Card>
 
       <Card className="space-y-4">
-        <FormRow label={t.python.runsWith} plain>
-          <bdi>{t.common.runtimeModes[runtime]}</bdi>
-        </FormRow>
-        {runtime === 'conda' && (
-          <FormRow label={t.python.condaEnv} plain>
-            {project.condaEnv ? <Code>{project.condaEnv}</Code> : t.common.notSet}
-          </FormRow>
-        )}
-        {(runtime === 'system' || runtime === 'custom') && (
-          <FormRow label={t.python.interpreter} plain>
-            <LongCode text={project.customInterpreter || 'python3'} />
-          </FormRow>
-        )}
-        {runtime === 'uv' && (
-          <FormRow label={t.python.packages} plain hint={t.python.packagesHint}>
+        <RuntimeFields idPrefix="project" draft={draft} errors={errors} edit={edit} />
+        {draft.runtimeMode === 'uv' && (
+          <FormRow label={t.python.environmentFolder} plain>
             <LongCode text={project.venvPath || `${project.path}/.venv`} />
           </FormRow>
         )}

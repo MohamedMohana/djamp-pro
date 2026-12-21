@@ -17,20 +17,26 @@ import Notice from './ui/Notice';
 
 interface StartCause {
   text: string;
-  fix?: 'module' | 'domain' | 'uv';
+  fix?: 'module' | 'domain' | 'uv' | 'python';
 }
 
 /** Puts a failed start into words. The controller's own message stays available below. */
-function explainStart(message: string, t: Messages['notices']): StartCause {
-  const missing = /ModuleNotFoundError: No module named '([^'.]+)/.exec(message);
+function explainStart(message: string, usesUv: boolean, t: Messages['notices']): StartCause {
+  const missing = /ModuleNotFoundError: No module named '([^'.]+)|^'([^']+)' is not installed/.exec(message);
   const causes = t.startCauses;
 
   if (/`uv` is not installed/.test(message)) return { text: causes.uv, fix: 'uv' };
-  if (/conda/i.test(message) && !/Recent logs/.test(message)) return { text: causes.conda };
+  if (/conda/i.test(message) && !/Recent logs/.test(message)) return { text: causes.conda, fix: 'python' };
+  if (/^(Custom (interpreter|runtime)|No Python interpreter)/.test(message)) {
+    return { text: causes.interpreter, fix: 'python' };
+  }
   if (/manage\.py not found/.test(message)) return { text: causes.managePy };
   if (/postgres binary not found|Postgres tools/i.test(message)) return { text: causes.postgres };
   if (/appModule/.test(message)) return { text: causes.appModule, fix: 'module' };
-  if (missing) return { text: causes.package(missing[1]) };
+  if (missing) {
+    const name = missing[1] ?? missing[2];
+    return usesUv ? { text: causes.package(name) } : { text: causes.packageElsewhere(name), fix: 'python' };
+  }
   if (/Address already in use|port is already in use/i.test(message)) return { text: causes.port };
   if (/domain/i.test(message) && !/Recent logs/.test(message)) return { text: causes.domain, fix: 'domain' };
   if (/^request failed/.test(message)) return { text: causes.noAnswer };
@@ -59,7 +65,9 @@ export default function ProjectNotices({
   const { proxy, helper, rootCa } = useServices();
   const { status, busy, problem, warnings, pending } = condition;
   const running = status === 'running';
-  const longStart = useLasting(status === 'starting' && project.runtimeMode !== 'conda', 6_000);
+  // The only environments that DJAMP PRO builds itself.
+  const usesUv = (project.runtimeMode ?? 'uv') === 'uv';
+  const longStart = useLasting(status === 'starting' && usesUv, 6_000);
   const words = t.notices;
 
   const viewLogs = () => onEditField('logs', 'project-tab-logs');
@@ -128,7 +136,7 @@ export default function ProjectNotices({
       );
     } else {
       const cause: StartCause =
-        problem.kind === 'unanswered' ? { text: words.unansweredText } : explainStart(problem.message, words);
+        problem.kind === 'unanswered' ? { text: words.unansweredText } : explainStart(problem.message, usesUv, words);
       const showsLog = /Recent logs|Traceback/.test(problem.message) || problem.kind === 'unanswered';
       notices.push(
         <Notice
@@ -149,6 +157,11 @@ export default function ProjectNotices({
               {cause.fix === 'module' && (
                 <Button size="sm" onClick={() => onEditField('python', 'project-module')}>
                   {words.changeModule}
+                </Button>
+              )}
+              {cause.fix === 'python' && (
+                <Button size="sm" onClick={() => onEditField('python', 'project-runtime')}>
+                  {words.changePython}
                 </Button>
               )}
               {cause.fix === 'domain' && (
