@@ -62,6 +62,17 @@ export function displayedStatus(
   return project.status;
 }
 
+/**
+ * What the main button does. Never "stop" while another program holds the
+ * project's port: stopping a project ends whatever listens there.
+ */
+export function mainAction(project: Project, problem?: ProjectProblem): 'start' | 'stop' {
+  if (problem && problem.kind !== 'stop') {
+    return 'start';
+  }
+  return project.status === 'running' || project.status === 'error' ? 'stop' : 'start';
+}
+
 /** Whether a new controller answer shows that a problem is over. */
 export function isSolved(problem: ProjectProblem, project: Project): boolean {
   if (problem.kind === 'port' || problem.kind === 'stop') {

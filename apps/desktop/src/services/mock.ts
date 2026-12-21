@@ -18,7 +18,7 @@ import type { DjampApi } from './api';
  *   lost          the controller goes away after 6 seconds and comes back later
  *   start-fails   every start fails with a traceback
  *   no-uv         every start fails because `uv` is missing
- *   port-in-use   another program answers on the port of every stopped project
+ *   port-in-use   another program takes the port of a stopped project before it starts
  *   long-start    a start outlives the host's 45-second limit, then works
  *   crashed       a running project no longer answers
  *   stop-fails    every stop fails
@@ -200,11 +200,12 @@ export function createMockApi(): DjampApi {
     return project;
   };
 
-  const occupied = (project: Project) => is('port-in-use') && !processes.has(project.id);
+  /** Projects whose port another program took. */
+  const occupied = new Set<string>();
 
   const status = (project: Project): Project['status'] => {
     const process = processes.get(project.id);
-    if (process?.answers || occupied(project)) {
+    if (process?.answers || occupied.has(project.id)) {
       return 'running';
     }
     return process ? 'error' : 'stopped';
@@ -238,7 +239,10 @@ export function createMockApi(): DjampApi {
   };
 
   const launch = async (project: Project) => {
-    if (occupied(project)) {
+    if (is('port-in-use')) {
+      occupied.add(project.id);
+    }
+    if (occupied.has(project.id)) {
       return {
         message: `Port ${project.port} is already in use. Stop the conflicting process or change project port.`,
       };

@@ -3,6 +3,7 @@ import { createContext, useContext } from 'react';
 export interface ConfirmOptions {
   title: string;
   message: string;
+  /** The title by default, so that the button says what it does. */
   confirmLabel?: string;
   tone?: 'default' | 'danger';
 }
