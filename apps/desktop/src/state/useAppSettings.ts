@@ -48,6 +48,8 @@ interface ActionPlan {
   confirm?: ConfirmOptions;
   /** The warning on the projects' pages that a success makes untrue. */
   solves?: SharedWarning;
+  /** A setting that the controller stores as part of the action. */
+  stores?: keyof SettingsDraft;
 }
 
 export interface AppSettingsState {
@@ -147,6 +149,8 @@ export function useAppSettings(ready: boolean, tab: SettingsTab | null): AppSett
     }
   }
 
+  const reload = () => setAttempt((count) => count + 1);
+
   const report = (next: SettingsFailure) => {
     setFailure(next);
     if (tabRef.current !== next.tab) {
@@ -172,6 +176,11 @@ export function useAppSettings(ready: boolean, tab: SettingsTab | null): AppSett
         if (plan.solves) {
           projectStore.settle(plan.solves);
         }
+        const { stores } = plan;
+        if (stores) {
+          setEdits((current) => withoutSaved(current, { [stores]: current[stores] }));
+          reload();
+        }
         if (result?.warning) {
           toast.warning(result.warning);
         }
@@ -190,7 +199,7 @@ export function useAppSettings(ready: boolean, tab: SettingsTab | null): AppSett
     loadError,
     busy,
     failure,
-    reload: () => setAttempt((count) => count + 1),
+    reload,
     edit: (changes) => setEdits((current) => ({ ...current, ...changes })),
     revert: () => setEdits({}),
     dismissFailure: () => setFailure(null),
@@ -253,6 +262,7 @@ export function useAppSettings(ready: boolean, tab: SettingsTab | null): AppSett
         success: words.portsReleased,
         failure: words.portsReleaseFailed,
         confirm: { title: words.releasePorts, message: words.releaseConfirm, tone: 'danger' },
+        stores: 'standardPortsEnabled',
       }),
     syncHosts: () =>
       run({

@@ -282,7 +282,8 @@ export default function Sidebar({
         )}
       </div>
 
-      <div className="border-t border-[var(--line)] px-2 py-2.5">
+      {/* It scrolls when it holds more services than fit into half of the window. */}
+      <div className="max-h-[50%] shrink-0 overflow-y-auto border-t border-[var(--line)] px-2 py-2.5">
         <h2 className="source-title pb-1">{t.sidebar.services}</h2>
         <ServiceRow
           icon={Waypoints}

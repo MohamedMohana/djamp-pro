@@ -13,16 +13,21 @@ import { expectedUrl } from '../utils/addresses';
 import { useLasting } from '../hooks';
 import AsyncButton from './ui/AsyncButton';
 import Button from './ui/Button';
+import CopyButton from './ui/CopyButton';
 import ErrorDetails from './ui/ErrorDetails';
 import Notice from './ui/Notice';
 
 interface StartCause {
   text: string;
-  fix?: 'module' | 'domain' | 'uv' | 'python';
+  /**
+   * What to change. `python` is for a project that needs another Python than the
+   * one it was told to use, `uv` and `packages` are for one that uv could not help.
+   */
+  fix?: 'module' | 'domain' | 'uv' | 'packages' | 'python';
 }
 
-/** Messages in which the technical part names the cause: log lines, or what uv said. */
-const TELLING_DETAILS = /Recent logs|Traceback|^DJAMP PRO could not/;
+/** Messages in which the technical part names the cause: log lines, or what uv or PostgreSQL said. */
+const TELLING_DETAILS = /Recent logs|Traceback|^DJAMP PRO could not|PostgreSQL(?! is not installed)|^psql: /;
 
 /** Puts a failed start into words. The controller's own message stays available below. */
 function explainStart(message: string, usesUv: boolean, t: Messages['notices']): StartCause {
@@ -32,14 +37,15 @@ function explainStart(message: string, usesUv: boolean, t: Messages['notices']):
   if (/`uv` is not installed/.test(message)) return { text: causes.uv, fix: 'uv' };
   if (/^DJAMP PRO could not/.test(message)) {
     const offline = /Failed to (fetch|download)|error sending request|dns error/i.test(message);
-    return { text: offline ? causes.offline : causes.environment };
+    return offline ? { text: causes.offline } : { text: causes.environment, fix: 'packages' };
   }
+  if (/^PostgreSQL is not installed|^Postgres tools/.test(message)) return { text: causes.postgres };
+  if (/PostgreSQL|^psql: /.test(message) && !/Recent logs/.test(message)) return { text: causes.postgresFailed };
   if (/conda/i.test(message) && !/Recent logs/.test(message)) return { text: causes.conda, fix: 'python' };
   if (/^(Custom (interpreter|runtime)|No Python interpreter)/.test(message)) {
     return { text: causes.interpreter, fix: 'python' };
   }
   if (/manage\.py not found/.test(message)) return { text: causes.managePy };
-  if (/postgres binary not found|Postgres tools/i.test(message)) return { text: causes.postgres };
   if (/appModule/.test(message)) return { text: causes.appModule, fix: 'module' };
   if (missing) {
     const name = missing[1] ?? missing[2];
@@ -57,6 +63,8 @@ interface ProjectNoticesProps {
   onOpenSettings: (tab: SettingsTab) => void;
   /** Opens a tab and puts the focus into one of its fields. */
   onEditField: (tab: ProjectTab, fieldId: string) => void;
+  /** Makes a Conda project use uv, and starts it. */
+  onSwitchToUv?: () => Promise<void>;
 }
 
 /** What needs attention about a project, most urgent first, each with its next step. */
@@ -65,6 +73,7 @@ export default function ProjectNotices({
   condition,
   onOpenSettings,
   onEditField,
+  onSwitchToUv,
 }: ProjectNoticesProps) {
   const { t } = useI18n();
   const toast = useToast();
@@ -166,6 +175,7 @@ export default function ProjectNotices({
       );
     } else {
       const cause = explainStart(problem.message, usesUv, words);
+      const canSwitch = cause.fix === 'python' && onSwitchToUv;
       notices.push(
         <Notice
           key="problem"
@@ -187,7 +197,12 @@ export default function ProjectNotices({
                   {words.changeModule}
                 </Button>
               )}
-              {cause.fix === 'python' && (
+              {canSwitch && (
+                <AsyncButton size="sm" action={onSwitchToUv}>
+                  {t.python.switchAndStart}
+                </AsyncButton>
+              )}
+              {(cause.fix === 'python' || cause.fix === 'uv' || cause.fix === 'packages') && (
                 <Button size="sm" onClick={() => onEditField('python', 'project-runtime')}>
                   {words.changePython}
                 </Button>
@@ -204,6 +219,7 @@ export default function ProjectNotices({
           }
         >
           {cause.text}
+          {canSwitch && ` ${words.switchInstead}`}
           <ErrorDetails text={problem.message} open={TELLING_DETAILS.test(problem.message)} />
         </Notice>,
       );
@@ -346,6 +362,28 @@ export default function ProjectNotices({
         }
       >
         {words.modulesText(warnings.modules.names, warnings.modules.file)}
+      </Notice>,
+    );
+  }
+
+  if (running && warnings?.added) {
+    const { names, file, hasList } = warnings.added;
+    notices.push(
+      <Notice
+        key="added"
+        tone="info"
+        title={words.addedTitle}
+        onDismiss={() => projectStore.dismissWarning(project.id, 'added')}
+        actions={
+          <>
+            <CopyButton text={names.join('\n')} label={words.copyNames} labelled />
+            <Button size="sm" onClick={() => void open.editor(project)}>
+              {words.openEditor}
+            </Button>
+          </>
+        }
+      >
+        {hasList ? words.addedText(names, file) : words.addedNoList(names, file)}
       </Notice>,
     );
   }

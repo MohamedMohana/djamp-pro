@@ -13,6 +13,10 @@ const iso = (value: string) => `\u2068${value}\u2069`;
 /** Keeps paths, ports and web addresses left-to-right inside Arabic text. */
 const ltr = (value: string | number) => `\u200E${value}\u200E`;
 
+/** Puts names in a row inside a sentence, with `and` before the last one. */
+const listOf = (names: string[], comma: string, and: string) =>
+  names.length < 2 ? names.join('') : names.slice(0, -1).join(comma) + and + names[names.length - 1];
+
 const arabicPlural = new Intl.PluralRules('ar');
 
 type EnvironmentSummary = Pick<ProjectEnvironment, 'python' | 'packages' | 'source'>;
@@ -268,6 +272,20 @@ const enMessages = {
       system: 'Uses the python3 of this Mac, with the packages that are installed there.',
       custom: 'The Python you choose must already have the project’s packages.',
     },
+    switchTitle: 'This project can use uv instead of Conda',
+    switchText: (env: string) =>
+      [
+        'DJAMP PRO finds out which packages the project needs and installs them in an environment just for it.',
+        env && `If the project has no list of its packages, the versions come from the Conda environment ${iso(env)}.`,
+        'Your Conda environments stay as they are, and you can switch back here at any time.',
+      ]
+        .filter(Boolean)
+        .join(' '),
+    switch: 'Switch to uv',
+    switchAndRestart: 'Switch to uv and Restart',
+    switchAndStart: 'Switch to uv and Start',
+    switched: (name: string) => `${iso(name)} switched to uv`,
+    switchedNext: 'The next start creates its environment, which can take a few minutes.',
     environmentFolder: 'Environment folder',
     version: 'Python version',
     condaEnv: 'Conda environment',
@@ -329,6 +347,8 @@ const enMessages = {
     portInvalid: 'Enter a number from 1024 to 65535.',
     portReserved: 'DJAMP PRO uses this port itself. Choose another one.',
     portShared: (name: string) => `${iso(name)} uses this port too. Only one of them can run at a time.`,
+    portTaken: (name: string, port: string) =>
+      `Another program already uses port ${port}, so ${iso(name)} still runs as before. Choose another port, or quit that program and save again.`,
     condaRequired: 'Enter the name of the Conda environment.',
     interpreterRequired: 'Enter the path of the Python interpreter.',
   },
@@ -342,7 +362,8 @@ const enMessages = {
       conda: 'DJAMP PRO couldn’t use the Conda environment of this project. Check that Conda is installed and that the environment exists.',
       interpreter: 'DJAMP PRO couldn’t use the Python interpreter chosen for this project. Check that it still exists, or choose another.',
       managePy: 'The project folder no longer contains manage.py. If you moved the project, delete it here and add it again from its new folder.',
-      postgres: 'This project needs PostgreSQL, but it isn’t installed on this Mac or can’t be found. Install it, then try again.',
+      postgres: 'This project needs PostgreSQL from Homebrew, but it isn’t installed on this Mac. Install it, then try again.',
+      postgresFailed: 'This project needs PostgreSQL, but DJAMP PRO couldn’t start it. The details say why.',
       appModule: 'The app module isn’t written correctly. It should look like main:app.',
       package: (name: string) => `The Python package ${iso(name)} is missing. Add it to the project’s requirements, then try again.`,
       packageElsewhere: (name: string) =>
@@ -351,6 +372,7 @@ const enMessages = {
       noAnswer: 'The background service stopped answering. Try again.',
       domain: 'The project’s domain isn’t allowed as it is. Check the Domain & HTTPS tab.',
     },
+    switchInstead: 'Or switch to uv, and DJAMP PRO installs what the project needs.',
     installUv: 'How to Install uv',
     changeModule: 'Change App Module',
     changePython: 'Change Python',
@@ -380,6 +402,12 @@ const enMessages = {
     modulesTitle: 'DJAMP PRO didn’t install everything the project imports',
     modulesText: (names: string[], file: string) =>
       `It doesn’t know which packages these modules come from: ${names.join(', ')}. If the project needs them, add their packages to ${file}, then restart it.`,
+    addedTitle: 'DJAMP PRO installed packages that the project doesn’t list',
+    addedText: (names: string[], file: string) =>
+      `The app also needs ${listOf(names, ', ', ' and ')}, but ${file} doesn’t say so. Add ${names.length === 1 ? 'it' : 'them'} there, so that the project also runs on other computers.`,
+    addedNoList: (names: string[], file: string) =>
+      `The project has no list of its packages, so DJAMP PRO installed what its code uses: ${names.join(', ')}. Write them into ${file}, so that the project also runs on other computers.`,
+    copyNames: 'Copy Names',
     openEditor: 'Open in Editor',
     setUp: 'Set Up',
     sharedPortTitle: (name: string) => `${iso(name)} uses the same port`,
@@ -803,6 +831,20 @@ const arMessages: Messages = {
       system: 'يستخدم python3 الموجود على هذا الجهاز مع الحزم المثبتة له.',
       custom: 'يجب أن تكون حزم المشروع مثبتة مسبقًا مع المفسر الذي تختاره.',
     },
+    switchTitle: 'يمكن لهذا المشروع استخدام uv بدلًا من Conda',
+    switchText: (env: string) =>
+      [
+        'يحدد DJAMP PRO الحزم التي يحتاجها المشروع ويثبّتها في بيئة خاصة به.',
+        env && `إذا لم تكن في المشروع قائمة بحزمه، فستؤخذ الإصدارات من بيئة Conda المسماة ${iso(env)}.`,
+        'تبقى بيئات Conda لديك كما هي، ويمكنك العودة إليها من هنا في أي وقت.',
+      ]
+        .filter(Boolean)
+        .join(' '),
+    switch: 'الانتقال إلى uv',
+    switchAndRestart: 'الانتقال إلى uv وإعادة التشغيل',
+    switchAndStart: 'الانتقال إلى uv والتشغيل',
+    switched: (name: string) => `انتقل ${iso(name)} إلى uv`,
+    switchedNext: 'تُنشأ بيئته عند التشغيل التالي، وقد يستغرق ذلك بضع دقائق.',
     environmentFolder: 'مجلد البيئة',
     version: 'إصدار Python',
     condaEnv: 'بيئة Conda',
@@ -864,6 +906,8 @@ const arMessages: Messages = {
     portInvalid: 'أدخل رقمًا من 1024 إلى 65535.',
     portReserved: 'يستخدم DJAMP PRO هذا المنفذ بنفسه. اختر منفذًا آخر.',
     portShared: (name: string) => `يستخدم ${iso(name)} هذا المنفذ أيضًا. يمكن تشغيل أحدهما فقط في الوقت نفسه.`,
+    portTaken: (name: string, port: string) =>
+      `يستخدم برنامج آخر المنفذ ${port}، لذلك ما زال ${iso(name)} يعمل كما كان. اختر منفذًا آخر، أو أغلق ذلك البرنامج واحفظ مرة أخرى.`,
     condaRequired: 'أدخل اسم بيئة Conda.',
     interpreterRequired: 'أدخل مسار مفسر Python.',
   },
@@ -877,7 +921,8 @@ const arMessages: Messages = {
       conda: 'تعذّر على DJAMP PRO استخدام بيئة Conda الخاصة بالمشروع. تأكد من تثبيت Conda ومن وجود البيئة.',
       interpreter: 'تعذّر على DJAMP PRO استخدام مفسر Python المحدد لهذا المشروع. تأكد من أنه ما زال موجودًا، أو اختر غيره.',
       managePy: 'لم يعد مجلد المشروع يحتوي على manage.py. إذا نقلت المشروع، فاحذفه هنا وأضفه مرة أخرى من مجلده الجديد.',
-      postgres: 'يحتاج هذا المشروع إلى PostgreSQL، لكنه غير مثبت على جهازك أو تعذّر العثور عليه. ثبّته ثم حاول مرة أخرى.',
+      postgres: 'يحتاج هذا المشروع إلى PostgreSQL من Homebrew، لكنه غير مثبت على جهازك. ثبّته ثم حاول مرة أخرى.',
+      postgresFailed: 'يحتاج هذا المشروع إلى PostgreSQL، لكن تعذّر على DJAMP PRO تشغيله. توضّح التفاصيل السبب.',
       appModule: 'وحدة التطبيق غير مكتوبة بشكل صحيح. يجب أن تكون مثل main:app.',
       package: (name: string) => `حزمة Python المسماة ${iso(name)} مفقودة. أضفها إلى متطلبات المشروع ثم حاول مرة أخرى.`,
       packageElsewhere: (name: string) =>
@@ -886,6 +931,7 @@ const arMessages: Messages = {
       noAnswer: 'توقفت خدمة الخلفية عن الاستجابة. حاول مرة أخرى.',
       domain: 'نطاق المشروع غير مسموح بصيغته الحالية. راجع تبويب (النطاق وHTTPS).',
     },
+    switchInstead: 'أو انتقل إلى uv ليثبّت DJAMP PRO ما يحتاجه المشروع.',
     installUv: 'طريقة تثبيت uv',
     changeModule: 'تغيير وحدة التطبيق',
     changePython: 'تغيير Python',
@@ -915,6 +961,12 @@ const arMessages: Messages = {
     modulesTitle: 'لم يثبّت DJAMP PRO كل ما يستورده المشروع',
     modulesText: (names: string[], file: string) =>
       `لا يعرف إلى أي حزم تنتمي هذه الوحدات: ${names.map(ltr).join('، ')}. إن كان المشروع يحتاجها، فأضف حزمها إلى ${ltr(file)} ثم أعد تشغيله.`,
+    addedTitle: 'ثبّت DJAMP PRO حزمًا لا يذكرها المشروع',
+    addedText: (names: string[], file: string) =>
+      `يحتاج التطبيق أيضًا إلى ${listOf(names.map(ltr), '، ', ' و')}، لكن الملف ${ltr(file)} لا يذكر ذلك. أضفها إليه ليعمل المشروع على أجهزة أخرى أيضًا.`,
+    addedNoList: (names: string[], file: string) =>
+      `لا توجد في المشروع قائمة بحزمه، لذلك ثبّت DJAMP PRO ما تستخدمه شيفرته: ${names.map(ltr).join('، ')}. اكتبها في الملف ${ltr(file)} ليعمل المشروع على أجهزة أخرى أيضًا.`,
+    copyNames: 'نسخ الأسماء',
     openEditor: 'فتح في المحرر',
     setUp: 'إعداد',
     sharedPortTitle: (name: string) => `يستخدم ${iso(name)} المنفذ نفسه`,

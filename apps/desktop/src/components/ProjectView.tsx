@@ -111,6 +111,10 @@ export default function ProjectView({
       toast.warning(t.form.notSavedYet);
       return null;
     }
+    if (outcome === 'port-taken') {
+      toast.error(t.form.saveFailed, t.form.portTaken(project.name, draft.port));
+      return null;
+    }
     if (outcome !== 'saved') {
       return outcome.error || t.common.unknownError;
     }
@@ -120,6 +124,35 @@ export default function ProjectView({
       toast.success(t.form.saved);
     }
     return null;
+  };
+
+  /**
+   * Makes a Conda project use uv. Its Conda environment stays noted, because the
+   * controller looks up there which versions the project ran with.
+   */
+  const switchToUv = async (start: boolean) => {
+    const next: Partial<Project> = { runtimeMode: 'uv' };
+    if (changes.condaEnv) {
+      next.condaEnv = changes.condaEnv;
+    }
+    const restarts = condition.mainAction === 'stop';
+    // Not only at the end: a restart can take minutes, and it saves the new runtime right away.
+    onEdit((current) => withoutSaved(current, { runtimeMode: draft.runtimeMode, condaEnv: draft.condaEnv }));
+    const outcome = await projectStore.save(project.id, next, restarts);
+    if (outcome !== 'saved') {
+      onEdit((current) => ({ ...edits, ...current }));
+      if (outcome === 'busy') {
+        toast.warning(t.form.notSavedYet);
+      } else {
+        toast.error(t.form.saveFailed, typeof outcome === 'object' ? outcome.error : undefined);
+      }
+      return;
+    }
+    if (start) {
+      await projectStore.start(project.id);
+    } else if (!restarts) {
+      toast.success(t.python.switched(project.name), t.python.switchedNext);
+    }
   };
 
   const tabProps = { project, condition, draft, errors, edit };
@@ -176,6 +209,7 @@ export default function ProjectView({
           condition={condition}
           onOpenSettings={onOpenSettings}
           onEditField={editField}
+          onSwitchToUv={project.runtimeMode === 'conda' ? () => switchToUv(true) : undefined}
         />
         <TabPanel
           idPrefix="project"
@@ -185,7 +219,7 @@ export default function ProjectView({
         >
           {tab === 'general' && <GeneralTab key={project.id} {...tabProps} onDelete={onDelete} />}
           {tab === 'domain' && <DomainTab {...tabProps} onOpenSettings={onOpenSettings} />}
-          {tab === 'python' && <PythonTab {...tabProps} />}
+          {tab === 'python' && <PythonTab {...tabProps} onSwitchToUv={() => switchToUv(false)} />}
           {tab === 'database' && <DatabaseTab key={project.id} {...tabProps} />}
           {tab === 'environment' && <EnvironmentTab project={project} />}
           {tab === 'logs' && <LogsTab project={project} />}

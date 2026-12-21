@@ -34,7 +34,7 @@ export interface ProjectProblem {
   hidden?: boolean;
 }
 
-/** What went wrong around a start that otherwise worked. */
+/** What a start that worked leaves to say about the project. */
 export interface StartWarnings {
   /** The project's certificate could not be created. */
   certificate?: string;
@@ -44,6 +44,8 @@ export interface StartWarnings {
   ports?: string;
   /** Modules that were not installed, and the file their packages belong in. */
   modules?: { names: string[]; file: string };
+  /** Packages this start installed although the project does not list them, and the file they belong in. */
+  added?: { names: string[]; file: string; hasList: boolean };
 }
 
 export type StartResult = Awaited<ReturnType<DjampApi['startProject']>>;
@@ -103,10 +105,22 @@ export function isPortInUse(message: string): boolean {
   return /^Port \d+ is already in use/.test(message);
 }
 
-/** The file in which a project should list a package it needs, as the controller advises. */
-function packageListOf({ source }: ProjectEnvironment): string {
-  const isFile = source !== 'code' && !/^conda environment | folder$/.test(source);
-  return isFile && !/\.(lock|txt)$/.test(source) ? source : 'requirements.txt';
+/** The controller answers this when the project's own process is alive and something answers on its port. */
+export function isAlreadyRunning(message: string): boolean {
+  return message === 'Project already running';
+}
+
+/**
+ * The file in which a project lists its packages, if it has one. Only this file
+ * will do for a missing package: the controller follows the first list it finds,
+ * so a new requirements.txt would take the place of a list that is elsewhere.
+ */
+function packageListOf({ source }: ProjectEnvironment): string | undefined {
+  if (source === 'code' || /^conda environment | folder$/.test(source)) {
+    return undefined;
+  }
+  // uv writes its lock file itself, from the pyproject.toml beside it.
+  return source.replace(/uv\.lock$/, 'pyproject.toml');
 }
 
 export function startWarnings(result: StartResult | null | undefined): StartWarnings | undefined {
@@ -115,6 +129,8 @@ export function startWarnings(result: StartResult | null | undefined): StartWarn
   const certificate = result?.certificateWarning ?? '';
   const ports = result?.proxy?.success ? (result.proxy.warning ?? '') : '';
   const environment = result?.environment;
+  const packageList = environment && packageListOf(environment);
+  const file = packageList ?? 'requirements.txt';
 
   const warnings: StartWarnings = {
     // Whether the root certificate is trusted and the helper runs is known at any time, not only here.
@@ -122,9 +138,12 @@ export function startWarnings(result: StartResult | null | undefined): StartWarn
     ports: ports && !/Helper is not installed/.test(ports) ? ports : undefined,
     hosts: failure(result?.hosts),
     proxy: failure(result?.proxy),
-    modules: environment?.notRecognized.length
-      ? { names: environment.notRecognized, file: packageListOf(environment) }
-      : undefined,
+    modules: environment?.notRecognized.length ? { names: environment.notRecognized, file } : undefined,
+    // Every later start repeats these, but they are only news when something was installed.
+    added:
+      environment?.created && environment.added.length
+        ? { names: environment.added, file, hasList: packageList !== undefined }
+        : undefined,
   };
   return Object.values(warnings).some((value) => value !== undefined) ? warnings : undefined;
 }

@@ -4,6 +4,7 @@ import { extractErrorMessage } from '../utils';
 import { createPoller, type Poller } from './poller';
 import {
   canEndStart,
+  isAlreadyRunning,
   isPortInUse,
   isSolved,
   startWarnings,
@@ -42,8 +43,12 @@ export interface ProjectEvent {
   environment?: ProjectEnvironment;
 }
 
-/** `busy`: nothing was sent, because another action is under way for the project. */
-export type SaveOutcome = 'saved' | 'busy' | { error: string };
+/**
+ * - `busy`: nothing was sent, because another action is under way for the project.
+ * - `port-taken`: another program answers on the new port. The project still runs
+ *   with its old settings, and none of the changes were kept.
+ */
+export type SaveOutcome = 'saved' | 'busy' | 'port-taken' | { error: string };
 
 export interface ProjectStore {
   getState: () => ProjectsState;
@@ -75,6 +80,12 @@ export type SharedWarning = 'proxy' | 'hosts';
 
 const POLL_MS = 2_000;
 const RETRY_LIMIT_MS = 15_000;
+
+/** What a project has for the settings that `changes` would change. */
+const valuesOf = (project: Project, changes: Partial<Project>) =>
+  Object.fromEntries(
+    Object.keys(changes).map((key) => [key, project[key as keyof Project]]),
+  ) as Partial<Project>;
 
 export function createProjectStore(api: ProjectsApi): ProjectStore {
   let state: ProjectsState = {
@@ -202,8 +213,9 @@ export function createProjectStore(api: ProjectsApi): ProjectStore {
     put('problems', project.id, problem);
     put('warnings', project.id, problem ? undefined : startWarnings(result));
     const current = await finish(project.id, action);
+    const unchanged = success === 'restarted' && isAlreadyRunning(result?.message ?? '');
     // Still starting: only the host gave up waiting, and the controller goes on.
-    if (current && find(project.id)?.status !== 'starting') {
+    if (current && !unchanged && find(project.id)?.status !== 'starting') {
       emit({ type: problem ? 'start-failed' : success, project, environment: result?.environment });
     }
   };
@@ -310,10 +322,11 @@ export function createProjectStore(api: ProjectsApi): ProjectStore {
       const { port, ...others } = changes;
       // Unless another project has the old port too: it may be the one that
       // runs there. A start on the new port ends this project's old process.
-      const shared = state.projects.some((other) => other.id !== id && other.port === project.port);
+      const skipsStop =
+        port !== undefined && state.projects.some((other) => other.id !== id && other.port === project.port);
       const action = begin(id, 'save');
       try {
-        if (port !== undefined && shared) {
+        if (skipsStop) {
           await api.updateProject(id, changes);
         } else {
           if (Object.keys(others).length > 0) {
@@ -328,10 +341,23 @@ export function createProjectStore(api: ProjectsApi): ProjectStore {
         await finish(id, action);
         return { error: extractErrorMessage(error, '') };
       }
-      if (state.pending[id] === action) {
-        await runStart({ ...project, ...changes }, action, () => api.startProject(id), 'restarted');
+      if (state.pending[id] !== action) {
+        return 'saved';
       }
-      return 'saved';
+      let portTaken = false;
+      const startAgain = async () => {
+        const result = await api.startProject(id);
+        if (skipsStop && isAlreadyRunning(result?.message ?? '')) {
+          // The controller only saw that the new port answers, but that is another
+          // program: this project still runs on its old port. With the new one
+          // saved, the next Stop would end that program.
+          portTaken = true;
+          await api.updateProject(id, valuesOf(project, changes));
+        }
+        return result;
+      };
+      await runStart({ ...project, ...changes }, action, startAgain, 'restarted');
+      return portTaken ? 'port-taken' : 'saved';
     },
     add: async (project) => {
       const known = new Set(state.projects.map((item) => item.id));

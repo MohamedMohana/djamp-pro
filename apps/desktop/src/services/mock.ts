@@ -23,6 +23,8 @@ import type { DjampApi } from './api';
  *   long-start         a start installs the project's packages first, for 20 seconds
  *   install-fails      a start fails because the project's packages contradict each other
  *   offline            a start fails because packages cannot be downloaded
+ *   no-postgres        a PostgreSQL project does not start because PostgreSQL is not installed
+ *   unlisted-packages  a start works, and installs packages that the project does not list
  *   unknown-modules    a start works, but leaves out modules that no known package provides
  *   certificate-fails  a start works, but cannot create the project's certificate
  *   crashed            a running project no longer answers
@@ -34,6 +36,8 @@ import type { DjampApi } from './api';
  *   helper-fails       the DJAMP Helper is not installed; installing it fails
  *   no-ca              the root certificate is not trusted; installing it works
  *   ca-fails           the root certificate is not trusted; installing it fails
+ *
+ * Another program always uses port 9000.
  */
 
 const scenarios = new Set(
@@ -183,13 +187,16 @@ const LOG_LINES = [
 export function createMockApi(): DjampApi {
   const openedAt = Date.now();
   const projects = sampleProjects();
-  /** Each project's server process: absent, or present and answering or not. */
-  const processes = new Map<string, { answers: boolean }>();
+  /** Each project's server process: absent, or present and answering on its port or not. */
+  const processes = new Map<string, { port: number; answers: boolean }>();
+  /** Ports that other programs use. */
+  const taken = new Set([9000]);
   const startedAt = new Map<string, number>();
   const failedLogs = new Set<string>();
   /** Projects being started, each with a token for that one start. */
   const starting = new Map<string, symbol>();
-  /** What building a project's environment wrote into its log. */
+  /** The uv environments that were built, and what building them wrote into the project's log. */
+  const environments = new Map<string, ProjectEnvironment>();
   const environmentLogs = new Map<string, string>();
 
   const settings: AppSettings = {
@@ -209,9 +216,23 @@ export function createMockApi(): DjampApi {
   let standardPortsHeld = !is('ports-taken');
 
   if (projects.length > 0) {
-    processes.set(projects[0].id, { answers: !is('crashed') });
+    processes.set(projects[0].id, { port: projects[0].port, answers: !is('crashed') });
     startedAt.set(projects[0].id, openedAt);
     proxyRunning = !is('proxy-down');
+  }
+  if (!is('long-start', 'install-fails', 'offline', 'unlisted-packages')) {
+    projects
+      .filter((project) => project.runtimeMode === 'uv')
+      .forEach((project) =>
+        environments.set(project.id, {
+          created: true,
+          python: '3.12',
+          source: 'requirements.txt',
+          packages: 31,
+          added: [],
+          notRecognized: is('unknown-modules') ? ['billing', 'reports_core'] : [],
+        }),
+      );
   }
 
   const find = (id: string) => {
@@ -222,18 +243,26 @@ export function createMockApi(): DjampApi {
     return project;
   };
 
-  /** Projects whose port another program took. */
-  const occupied = new Set<string>();
+  const isOpen = (port: number) =>
+    taken.has(port) || [...processes.values()].some((process) => process.answers && process.port === port);
 
+  /** Ends a project and, like the controller, whatever else answers on its port. */
+  const end = ({ id, port }: Project) => {
+    taken.delete(port);
+    [...processes]
+      .filter(([owner, process]) => owner === id || process.port === port)
+      .forEach(([owner]) => processes.delete(owner));
+  };
+
+  /** Like the controller: whoever answers on the project's port, the project counts as running. */
   const status = (project: Project): Project['status'] => {
     if (starting.has(project.id)) {
       return 'starting';
     }
-    const process = processes.get(project.id);
-    if (process?.answers || occupied.has(project.id)) {
+    if (isOpen(project.port)) {
       return 'running';
     }
-    return process ? 'error' : 'stopped';
+    return processes.has(project.id) ? 'error' : 'stopped';
   };
 
   /** What every call goes through first: the host starts the controller when it is not there. */
@@ -267,14 +296,6 @@ export function createMockApi(): DjampApi {
   const prepareEnvironment = async (project: Project): Promise<ProjectEnvironment> => {
     const note = (text: string) =>
       environmentLogs.set(project.id, `${environmentLogs.get(project.id) ?? ''}[DJAMP PRO] ${text}\n`);
-    const environment: ProjectEnvironment = {
-      created: is('long-start'),
-      python: '3.12',
-      source: 'requirements.txt',
-      packages: 31,
-      added: [],
-      notRecognized: is('unknown-modules') ? ['billing', 'reports_core'] : [],
-    };
 
     if (is('no-uv')) {
       await delay(500);
@@ -282,21 +303,46 @@ export function createMockApi(): DjampApi {
         '`uv` is not installed or not in PATH, and this project runs with it. Install it with `brew install uv`, then start the project again.',
       );
     }
-    if (is('long-start', 'install-fails', 'offline')) {
-      note("Preparing the project's uv environment");
-      await delay(600);
-      note(`Created .venv with Python ${environment.python}`);
-      note(`Installing what ${environment.source} asks for`);
-      await delay(is('long-start') ? 18_000 : 1_200);
+    const known = environments.get(project.id);
+    if (known) {
+      return { ...known, created: false };
     }
+
+    const environment: ProjectEnvironment = {
+      created: true,
+      ...(project.condaEnv
+        ? {
+            python: '3.11',
+            source: `conda environment ${project.condaEnv}`,
+            packages: 24,
+            added: ['django', 'django-environ', 'django-filter', 'djangorestframework', 'openpyxl', 'pillow'],
+          }
+        : {
+            python: '3.12',
+            source: 'requirements.txt',
+            packages: 31,
+            added: is('unlisted-packages') ? ['pillow', 'python-dotenv'] : [],
+          }),
+      notRecognized: [],
+    };
+    note("Preparing the project's uv environment");
+    await delay(600);
+    note(`Created .venv with Python ${environment.python}`);
+    note(
+      project.condaEnv
+        ? `Found all packages the code uses in ${environment.source}`
+        : `Installing what ${environment.source} asks for`,
+    );
+    await delay(is('long-start') ? 18_000 : 1_200);
     if (is('install-fails', 'offline')) {
       const reason = is('offline') ? NO_CONNECTION : CONFLICT;
       note(`Could not install the packages in ${environment.source}:\n${reason}`);
       return refuse(`DJAMP PRO could not install the packages in ${environment.source}.\n\n${reason}`);
     }
-    if (environment.created) {
-      note(`Environment ready: Python 3.12 with 31 packages, based on ${environment.source}.`);
-    }
+    note(
+      `Environment ready: Python ${environment.python} with ${environment.packages} packages, based on ${environment.source}.`,
+    );
+    environments.set(project.id, environment);
     return environment;
   };
 
@@ -311,6 +357,10 @@ export function createMockApi(): DjampApi {
   };
 
   const start = async (project: Project, wanted: () => boolean) => {
+    if (is('no-postgres') && project.database.type === 'postgres') {
+      await delay(500);
+      return refuse('PostgreSQL is not installed.');
+    }
     if (is('no-conda') && project.runtimeMode === 'conda') {
       await delay(500);
       return refuse('Conda runtime selected but `conda` is not in PATH');
@@ -322,14 +372,15 @@ export function createMockApi(): DjampApi {
     }
     project.pythonVersion = environment?.python ?? project.pythonVersion;
     await delay(700);
-    processes.set(project.id, { answers: false });
+    const { port } = project;
+    processes.set(project.id, { port, answers: false });
     await delay(is('start-fails') ? 2_600 : 1_100);
     if (is('start-fails') || !processes.has(project.id)) {
       processes.delete(project.id);
       failedLogs.add(project.id);
       return refuse(`Project failed to start. Recent logs:\n${TRACEBACK}`);
     }
-    processes.set(project.id, { answers: true });
+    processes.set(project.id, { port, answers: true });
     startedAt.set(project.id, Date.now());
     proxyRunning = !is('proxy-down');
     return {
@@ -354,9 +405,13 @@ export function createMockApi(): DjampApi {
       return { message: 'Project is already starting' };
     }
     if (is('port-in-use')) {
-      occupied.add(project.id);
+      taken.add(project.port);
     }
-    if (occupied.has(project.id)) {
+    if (processes.has(project.id) && isOpen(project.port)) {
+      return { message: 'Project already running' };
+    }
+    processes.delete(project.id);
+    if (isOpen(project.port)) {
       return {
         message: `Port ${project.port} is already in use. Stop the conflicting process or change project port.`,
       };
@@ -437,17 +492,17 @@ export function createMockApi(): DjampApi {
     },
     startProject: async (id) => launch(find(id)),
     stopProject: async (id) => {
-      find(id);
+      const project = find(id);
       if (is('stop-fails')) {
         await delay(900);
         return hostError('request failed: error sending request for url');
       }
       starting.delete(id);
       await delay(900);
-      processes.delete(id);
+      end(project);
     },
     restartProject: async (id) => {
-      processes.delete(id);
+      end(find(id));
       await delay(600);
       await launch(find(id));
     },
@@ -491,6 +546,9 @@ export function createMockApi(): DjampApi {
     disableStandardPorts: async () => {
       await delay(500);
       standardPortsHeld = false;
+      if (helperInstalled) {
+        settings.standardPortsEnabled = false;
+      }
       return done();
     },
     getHelperStatus: async () => {
