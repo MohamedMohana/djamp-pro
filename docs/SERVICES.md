@@ -1,6 +1,6 @@
 # Local services
 
-DJAMP PRO can run the databases your projects need: **PostgreSQL**, **MySQL**, and **Redis**. It works like the server list in MAMP PRO. Each service has its own port, data folder, and log, so it runs next to a database you already use and never touches it.
+DJAMP PRO can run the databases your projects need: **PostgreSQL**, **MySQL**, and **Redis**, and for AI projects **Qdrant** and **Chroma**. It works like the server list in MAMP PRO. Each service has its own port, data folder, and log, so it runs next to a database you already use and never touches it.
 
 PostgreSQL starts together with the first project that uses it. There is no screen for starting the others by hand yet.
 
@@ -13,12 +13,29 @@ DJAMP PRO does not bundle databases and does not download them on its own. It ru
 | PostgreSQL, with pgvector for AI projects | `brew install postgresql@18 pgvector` | 54329 |
 | MySQL | `brew install mysql@8.4` | 33069 |
 | Redis | `brew install redis` | 6389 |
+| Qdrant | a recipe from DJAMP PRO, see [below](#qdrant-and-chroma) | 6343, and 6344 for gRPC |
+| Chroma | a recipe from DJAMP PRO, see [below](#qdrant-and-chroma) | 18000 |
 
 If you already have one of them from Homebrew, in any version, there is nothing to install. You do not need `brew services` or `brew link`: DJAMP PRO starts its own server from the same programs, on its own port and with its own data.
 
 Homebrew builds pgvector for its newest PostgreSQL versions only. With an older version everything else works, but `CREATE EXTENSION vector` does not.
 
-Not used: Postgres.app, the installers from mysql.com, MariaDB, and the databases inside MAMP.
+### Qdrant and Chroma
+
+Homebrew itself does not have these two. (`brew install chroma` installs a different program, which colors source code.) DJAMP PRO brings a small Homebrew recipe for each. When you install one of them from DJAMP PRO, it:
+
+1. puts the recipe into your Homebrew, in a collection called `mohamedmohana/djamp`;
+2. runs `brew install mohamedmohana/djamp/qdrant` or `brew install mohamedmohana/djamp/chromadb`.
+
+Homebrew then downloads the files that the Qdrant or Chroma project publishes on GitHub (about 38 MB and 61 MB), compares them with the checksum in the recipe, and installs them.
+
+The version is fixed in the recipe, so `brew upgrade` does not change it. When an update of DJAMP PRO brings a newer one, run `brew uninstall qdrant` or `brew uninstall chromadb` and install it from DJAMP PRO again. Your data stays.
+
+### What is not used
+
+Postgres.app, the installers from mysql.com, MariaDB, and the databases inside MAMP.
+
+Weaviate is not offered, because it opens its internal ports to your whole network and has no setting that prevents it.
 
 ## How to connect
 
@@ -29,8 +46,24 @@ All of them listen on `127.0.0.1` only, so nothing outside your Mac can reach th
 | PostgreSQL | your macOS user name | none | `postgresql://<user>@127.0.0.1:54329/postgres` |
 | MySQL | `root` | none | `mysql://root@127.0.0.1:33069/` |
 | Redis | none | none | `redis://127.0.0.1:6389/0` |
+| Qdrant | none | none | `http://127.0.0.1:6343`, dashboard at `http://127.0.0.1:6343/dashboard` |
+| Chroma | none | none | `http://127.0.0.1:18000` |
 
-Because there is no password, every program on your Mac can connect. That is fine for development data, but do not keep anything confidential in them.
+Because there is no password, every program on your Mac can connect. That is fine for development data, but do not keep anything confidential in them. Qdrant and Chroma can be opened in a browser, but neither lets other websites read its data (CORS is off).
+
+In Python, Qdrant and Chroma look like this:
+
+```python
+from qdrant_client import QdrantClient
+
+client = QdrantClient(url="http://127.0.0.1:6343", grpc_port=6344)
+```
+
+```python
+import chromadb
+
+client = chromadb.HttpClient(host="127.0.0.1", port=18000)
+```
 
 A project that uses PostgreSQL gets its own user and database from its `.env`; see [Database behavior](../README.md#how-it-works).
 
@@ -38,7 +71,7 @@ A project that uses PostgreSQL gets its own user and database from its `.env`; s
 
 Everything is in DJAMP PRO's data folder, `~/Library/Application Support/DJAMP PRO/`:
 
-- `services/postgres`, `services/mysql`, `services/redis`: the databases
+- `services/postgres`, `services/mysql`, `services/redis`, `services/qdrant`, `services/chroma`: the databases
 - `logs/database/`: one log per service. A log that reaches 10 MB is renamed to `<service>.log.1`, and a new one begins.
 
 DJAMP PRO never deletes a data folder. To make a backup, quit DJAMP PRO and copy the folder.
@@ -56,6 +89,7 @@ DJAMP PRO opens a PostgreSQL or MySQL data folder only with the version that cre
 - PostgreSQL databases use UTF-8, whatever language your Mac is set to.
 - MySQL runs without a binary log and with a smaller redo log. An empty data folder takes about 120 MB instead of 190 MB. Your own `my.cnf` is not read.
 - Redis loads the search, JSON, time series, and Bloom filter modules that Homebrew installs with it. Its `redis.conf` is written again at every start, so changes to it are lost.
+- Qdrant sends no usage statistics, and does not answer requests from other websites. Its `config.yaml` is written again at every start.
 
 ## When something goes wrong
 

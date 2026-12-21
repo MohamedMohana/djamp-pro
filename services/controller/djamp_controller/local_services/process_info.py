@@ -14,6 +14,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Optional
 
+try:
+    import resource
+except ImportError:  # Windows has no such limits.
+    resource = None  # type: ignore[assignment]
+
 from ..paths import paths
 from ..processes import _is_port_open
 from ..subprocess_security import _run_blocking
@@ -22,6 +27,21 @@ from .base import HOST
 # Fixed so that start times compare equal whatever the user's language and time
 # zone are now.
 _PS_ENV: Dict[str, str] = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "TZ": "UTC"}
+
+
+# Enough for a database with many tables or collections.
+_OPEN_FILES = 10240
+
+
+def allow_many_open_files() -> None:
+    """Raise the number of files that this process, and every program it starts, may
+    have open. An app opened from Finder gets 256."""
+    if resource is None:
+        return
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    wanted = _OPEN_FILES if hard == resource.RLIM_INFINITY else min(_OPEN_FILES, hard)
+    if soft != resource.RLIM_INFINITY and soft < wanted:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (wanted, hard))
 
 
 @dataclass(frozen=True)

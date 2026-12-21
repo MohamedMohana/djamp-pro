@@ -13,7 +13,7 @@ This also deletes the databases that DJAMP PRO ran, which are in `services/` ins
 rm -rf "${HOME}/Library/Application Support/DJAMP PRO"
 ```
 
-Databases you installed with Homebrew stay installed. If you no longer need one, remove it with `brew uninstall`, for example `brew uninstall redis`.
+Databases you installed with Homebrew stay installed. If you no longer need one, remove it with `brew uninstall`, for example `brew uninstall redis`. If you installed Qdrant or Chroma, `brew untap mohamedmohana/djamp` removes the recipes that DJAMP PRO added after both are uninstalled.
 
 ## 3) Remove local CA trust (optional)
 

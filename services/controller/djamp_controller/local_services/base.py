@@ -8,6 +8,7 @@ the same way for every service and live in manager.py.
 
 from __future__ import annotations
 
+import http.client
 import os
 import platform
 import re
@@ -76,6 +77,18 @@ def service_env(bin_dir: Path) -> Dict[str, str]:
     return env
 
 
+def web_page_answers(port: int, path: str) -> bool:
+    """Whether a server on this computer answers a web request without an error."""
+    connection = http.client.HTTPConnection(HOST, port, timeout=1)
+    try:
+        connection.request("GET", path)
+        return connection.getresponse().status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        connection.close()
+
+
 def last_lines(text: str, count: int = 3, limit: int = 500) -> str:
     """The end of a program's output, short enough to show in a message."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
@@ -96,6 +109,10 @@ class LocalService:
     kegs: Tuple[str, ...]
     # What the Install button asks Homebrew for.
     formulas: Tuple[str, ...]
+    # Our own Homebrew recipe, for a service that Homebrew does not have.
+    recipe: str = ""
+    # Ports the server opens besides its main one.
+    other_ports: Tuple[int, ...] = ()
     stop_signal: signal.Signals = signal.SIGTERM
     start_timeout: float = 30.0
     stop_timeout: float = 30.0
@@ -136,6 +153,10 @@ class LocalService:
     def connection(self) -> Dict[str, Any]:
         """What a client needs to connect, and how that looks in Python."""
         raise NotImplementedError
+
+    def console_url(self, installation: Installation) -> Optional[str]:
+        """The address of the web console the service brings along, if it has one."""
+        return None
 
     def explain(self, output: str) -> str:
         """The part of a failed program's output that says why it failed."""

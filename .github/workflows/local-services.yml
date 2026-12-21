@@ -1,0 +1,41 @@
+name: Local services
+
+# Installs every local service with Homebrew, starts it and asks it something, on a Mac
+# that is thrown away afterwards. The tests in CI use stand-ins, so this is what notices
+# when a download moved or a new version of a database behaves differently.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "services/controller/djamp_controller/local_services/**"
+      - "scripts/check-local-services.py"
+      - ".github/workflows/local-services.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: local-services-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  real-services-macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install the controller
+        run: |
+          python -m venv services/controller/.venv
+          services/controller/.venv/bin/python -m pip install -r services/controller/requirements.txt
+
+      - name: Install, start and ask every service
+        run: services/controller/.venv/bin/python scripts/check-local-services.py --install
