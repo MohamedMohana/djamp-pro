@@ -82,8 +82,9 @@ export default function Dialog({
         }
       }}
     >
+      {/* flex-auto, not flex-1: WebKit gives a zero basis no height in a box as tall as its content. */}
       <form
-        className="flex min-h-0 flex-1 flex-col"
+        className="flex min-h-0 flex-auto flex-col"
         onSubmit={(event) => {
           event.preventDefault();
           onSubmit?.();
@@ -95,7 +96,7 @@ export default function Dialog({
             {title}
           </h2>
         </div>
-        <div id={bodyId} className="min-h-0 flex-1 overflow-y-auto px-6 pb-5 pt-2 text-[var(--text-2)]">
+        <div id={bodyId} className="min-h-0 flex-auto overflow-y-auto px-6 pb-5 pt-2 text-[var(--text-2)]">
           {children}
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-[var(--line)] px-6 py-3.5">

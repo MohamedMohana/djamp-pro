@@ -303,7 +303,6 @@ export default function AddProjectDialog({ onClose, onAdded }: AddProjectDialogP
       {candidates.length > 0 ? (
         <Select
           id={id('module')}
-          dir="ltr"
           value={form.settingsModule}
           onChange={(event) => edit({ settingsModule: event.target.value })}
         >
