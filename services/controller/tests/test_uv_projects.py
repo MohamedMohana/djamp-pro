@@ -2,6 +2,7 @@
 
 import asyncio
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -91,7 +92,7 @@ def test_a_shell_opens_inside_the_environment(project: Project) -> None:
     ("changes", "expected"),
     [
         ({}, ["{root}/manage.py", "check"]),
-        ({"framework": "fastapi", "appModule": "api.main:app"}, ["-c", "import api.main"]),
+        ({"framework": "fastapi", "appModule": "api.main:app"}, ["-c", "import os, api.main; os._exit(0)"]),
     ],
 )
 def test_the_app_is_loaded_the_way_its_server_does(project: Project, monkeypatch, changes: dict, expected: list) -> None:
@@ -106,6 +107,18 @@ def test_the_app_is_loaded_the_way_its_server_does(project: Project, monkeypatch
     assert seen["command"] == [f"{project.path}/.venv/bin/python", *(e.format(root=project.path) for e in expected)]
     assert seen["cwd"] == Path(project.path)
     assert seen["timeout"], "an app that never finishes loading must not block a start for good"
+
+
+def test_an_app_that_starts_threads_does_not_hold_up_the_start(project: Project) -> None:
+    source = "import threading, time\nthreading.Thread(target=time.sleep, args=(30,)).start()\nimport {}\n"
+    app = project.model_copy(update={"framework": "fastapi", "appModule": "main:app"})
+    began = time.monotonic()
+    (Path(project.path) / "main.py").write_text(source.format("json"))
+    assert processes._load_app(app).success
+    assert time.monotonic() - began < 15
+
+    (Path(project.path) / "main.py").write_text("import not_there\n")
+    assert "No module named 'not_there'" in processes._load_app(app).error
 
 
 @pytest.mark.parametrize("app_module", ["", "import os; os.remove('x')", "main:app; x"])

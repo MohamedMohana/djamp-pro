@@ -406,7 +406,8 @@ def _load_app(project: Project) -> CommandResult:
             command = [str(python_path), str(_find_manage_py(project)), "check"]
         else:
             module = validate_app_module(project.appModule).partition(":")[0]
-            command = [str(python_path), "-c", f"import {module}"]
+            # Leave at once: Python would wait for threads that the app started.
+            command = [str(python_path), "-c", f"import os, {module}; os._exit(0)"]
     except (FileNotFoundError, ValueError):
         # Starting the project reports this better.
         return CommandResult(success=True)
