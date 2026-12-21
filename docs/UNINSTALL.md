@@ -7,9 +7,13 @@
 
 ## 2) Remove local data
 
+This also deletes the databases that DJAMP PRO ran, which are in `services/` inside this folder. Copy what you want to keep first.
+
 ```bash
 rm -rf "${HOME}/Library/Application Support/DJAMP PRO"
 ```
+
+Databases you installed with Homebrew stay installed. If you no longer need one, remove it with `brew uninstall`, for example `brew uninstall redis`.
 
 ## 3) Remove local CA trust (optional)
 
