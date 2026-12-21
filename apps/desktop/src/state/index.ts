@@ -4,9 +4,9 @@ import type { Project, ProjectStatus } from '../types';
 import { createProjectStore, type ProjectsState } from './projects';
 import { createServiceStore, type ServicesState } from './services';
 import {
+  canEndStart,
   displayedStatus,
   mainAction,
-  type PendingAction,
   type ProjectProblem,
   type StartWarnings,
 } from './status';
@@ -25,12 +25,13 @@ export function useServices(): ServicesState {
 /** Everything the window shows about how one project is doing. */
 export interface ProjectCondition {
   status: ProjectStatus;
-  /** Starting, stopping or saving: no other action is possible. */
+  /** Starting, stopping or saving: no other action is possible, except to end a start. */
   busy: boolean;
+  /** Stop would end the start that is under way. */
+  canEndStart: boolean;
   /** Its process is there or on its way, but nothing answers yet. */
   silent: boolean;
   mainAction: 'start' | 'stop';
-  pending?: PendingAction;
   problem?: ProjectProblem;
   warnings?: StartWarnings;
 }
@@ -42,10 +43,10 @@ export function conditionOf(state: ProjectsState, project: Project): ProjectCond
   const action = mainAction(project, problem);
   return {
     status,
-    busy: pending !== undefined,
+    busy: pending !== undefined || project.status === 'starting',
+    canEndStart: canEndStart(project, pending),
     silent: status === 'starting' || (status === 'error' && action === 'stop'),
     mainAction: action,
-    pending,
     problem,
     warnings: state.warnings[project.id],
   };

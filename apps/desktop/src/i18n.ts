@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { ProjectEnvironment } from './types';
 
 export type Locale = 'en' | 'ar';
 
@@ -13,6 +14,21 @@ const iso = (value: string) => `\u2068${value}\u2069`;
 const ltr = (value: string | number) => `\u200E${value}\u200E`;
 
 const arabicPlural = new Intl.PluralRules('ar');
+
+type EnvironmentSummary = Pick<ProjectEnvironment, 'python' | 'packages' | 'source'>;
+
+/** Puts into words where the controller found out which packages a project needs. */
+function describeSource(
+  source: string,
+  words: { code: string; conda: (name: string) => string; folder: (name: string) => string; file: (name: string) => string },
+): string {
+  if (source === 'code') {
+    return words.code;
+  }
+  const [, conda] = /^conda environment (.+)$/.exec(source) ?? [];
+  const [, folder] = /^(.+) folder$/.exec(source) ?? [];
+  return conda ? words.conda(conda) : folder ? words.folder(folder) : words.file(source);
+}
 
 const enMessages = {
   common: {
@@ -173,6 +189,7 @@ const enMessages = {
     copyAddress: 'Copy address',
     startToOpen: 'Start the project to open it.',
     firstStart: 'The first start can take a few minutes while DJAMP PRO installs the project’s Python packages.',
+    firstStartNext: 'The log shows how far it is. Press Stop to end it.',
     manualOpen: (url: string) => `Your browser didn’t open. Open this address yourself: ${url}`,
     openFolderFailed: 'The project folder didn’t open',
     openEditorFailed: 'Visual Studio Code didn’t open',
@@ -252,6 +269,7 @@ const enMessages = {
       custom: 'The Python you choose must already have the project’s packages.',
     },
     environmentFolder: 'Environment folder',
+    version: 'Python version',
     condaEnv: 'Conda environment',
     interpreter: 'Interpreter',
     debug: 'Debug mode',
@@ -318,6 +336,8 @@ const enMessages = {
     startCauses: {
       other: 'It ended before it began to answer. The last log lines usually say why.',
       uv: 'DJAMP PRO runs this project with uv, but uv isn’t installed or can’t be found. Install uv, then try again.',
+      offline: 'The project’s Python packages couldn’t be downloaded. Check your internet connection, then try again.',
+      environment: 'DJAMP PRO couldn’t install the Python packages this project needs. The details say why.',
       conda: 'DJAMP PRO couldn’t use the Conda environment of this project. Check that Conda is installed and that the environment exists.',
       interpreter: 'DJAMP PRO couldn’t use the Python interpreter chosen for this project. Check that it still exists, or choose another.',
       managePy: 'The project folder no longer contains manage.py. If you moved the project, delete it here and add it again from its new folder.',
@@ -340,8 +360,6 @@ const enMessages = {
     changePort: 'Change Port',
     stopTitle: (name: string) => `${iso(name)} didn’t stop`,
     stopText: 'Try again. If it keeps running, quit DJAMP PRO and open it again.',
-    unansweredTitle: (name: string) => `No word from ${iso(name)}`,
-    unansweredText: 'The start took more than five minutes. Check the logs, then try again.',
     crashedTitle: (name: string) => `${iso(name)} isn’t answering`,
     crashedText: (port: number) =>
       `The project is running, but nothing answers on port ${port}. The logs usually say why.`,
@@ -349,10 +367,19 @@ const enMessages = {
     proxyTitle: 'The web proxy isn’t running',
     proxyText: (address: string) => `The project runs, but ${address} won’t open until the proxy is back.`,
     startProxy: 'Start Proxy',
+    standardPortsTitle: 'Ports 80 and 443 aren’t available',
+    standardPortsText: (address: string) =>
+      `Another program probably uses them, so this project opens at ${address} for now. Quit that program, then try again.`,
     hostsTitle: (domain: string) => `This Mac can’t find ${domain} yet`,
     hostsText: 'DJAMP PRO couldn’t add the domain to the hosts file, so the site may not open.',
     certificateTitle: 'Your browser will warn about this site',
     certificateText: 'The DJAMP PRO root certificate isn’t trusted on this Mac yet.',
+    noCertificateTitle: (domain: string) => `There is no certificate for ${domain}`,
+    noCertificateText: 'DJAMP PRO couldn’t create it, so https:// may not work. Restart the project to try again.',
+    modulesTitle: 'DJAMP PRO didn’t install everything the project imports',
+    modulesText: (names: string[], file: string) =>
+      `It doesn’t know which packages these modules come from: ${names.join(', ')}. If the project needs them, add their packages to ${file}, then restart it.`,
+    openEditor: 'Open in Editor',
     setUp: 'Set Up',
     sharedPortTitle: (name: string) => `${iso(name)} uses the same port`,
     sharedPortText: (port: number) => `Both projects use port ${port}, so only one of them can run at a time.`,
@@ -396,6 +423,15 @@ const enMessages = {
   },
   toasts: {
     started: (name: string) => `${iso(name)} is running`,
+    environment: ({ python, packages, source }: EnvironmentSummary) => {
+      const origin = describeSource(source, {
+        code: 'the project’s code',
+        conda: (name) => `the Conda environment ${name}`,
+        folder: (name) => `the ${name} folder`,
+        file: (name) => name,
+      });
+      return `Python ${python} with ${packages} ${packages === 1 ? 'package' : 'packages'}, based on ${origin}.`;
+    },
     stopped: (name: string) => `${iso(name)} stopped`,
     restarted: (name: string) => `${iso(name)} restarted`,
     startFailed: (name: string) => `${iso(name)} didn’t start`,
@@ -687,6 +723,7 @@ const arMessages: Messages = {
     copyAddress: 'انسخ العنوان',
     startToOpen: 'شغّل المشروع لتفتحه.',
     firstStart: 'قد يستغرق التشغيل الأول بضع دقائق حتى يثبّت DJAMP PRO حزم Python الخاصة بالمشروع.',
+    firstStartNext: 'يعرض السجل ما وصل إليه التشغيل. اضغط (إيقاف) لإنهائه.',
     manualOpen: (url: string) => `تعذّر فتح المتصفح. افتح هذا العنوان بنفسك: ${ltr(url)}`,
     openFolderFailed: 'تعذّر فتح مجلد المشروع',
     openEditorFailed: 'تعذّر فتح Visual Studio Code',
@@ -766,6 +803,7 @@ const arMessages: Messages = {
       custom: 'يجب أن تكون حزم المشروع مثبتة مسبقًا مع المفسر الذي تختاره.',
     },
     environmentFolder: 'مجلد البيئة',
+    version: 'إصدار Python',
     condaEnv: 'بيئة Conda',
     interpreter: 'المفسر',
     debug: 'وضع التصحيح',
@@ -832,6 +870,8 @@ const arMessages: Messages = {
     startCauses: {
       other: 'توقف قبل أن يبدأ بالاستجابة. توضّح آخر أسطر السجل السبب عادةً.',
       uv: 'يشغّل DJAMP PRO هذا المشروع بواسطة uv، لكن uv غير مثبت أو تعذّر العثور عليه. ثبّت uv ثم حاول مرة أخرى.',
+      offline: 'تعذّر تنزيل حزم Python الخاصة بالمشروع. تأكد من اتصالك بالإنترنت ثم حاول مرة أخرى.',
+      environment: 'تعذّر على DJAMP PRO تثبيت حزم Python التي يحتاجها المشروع. توضّح التفاصيل السبب.',
       conda: 'تعذّر على DJAMP PRO استخدام بيئة Conda الخاصة بالمشروع. تأكد من تثبيت Conda ومن وجود البيئة.',
       interpreter: 'تعذّر على DJAMP PRO استخدام مفسر Python المحدد لهذا المشروع. تأكد من أنه ما زال موجودًا، أو اختر غيره.',
       managePy: 'لم يعد مجلد المشروع يحتوي على manage.py. إذا نقلت المشروع، فاحذفه هنا وأضفه مرة أخرى من مجلده الجديد.',
@@ -854,8 +894,6 @@ const arMessages: Messages = {
     changePort: 'تغيير المنفذ',
     stopTitle: (name: string) => `تعذّر إيقاف ${iso(name)}`,
     stopText: 'حاول مرة أخرى. إن استمر في العمل، فأغلق DJAMP PRO وافتحه من جديد.',
-    unansweredTitle: (name: string) => `لا استجابة من ${iso(name)}`,
-    unansweredText: 'استغرق التشغيل أكثر من خمس دقائق. راجع السجلات ثم حاول مرة أخرى.',
     crashedTitle: (name: string) => `لا يستجيب ${iso(name)}`,
     crashedText: (port: number) =>
       `المشروع قيد التشغيل، لكن لا شيء يستجيب على المنفذ ${port}. توضّح السجلات السبب عادةً.`,
@@ -863,10 +901,19 @@ const arMessages: Messages = {
     proxyTitle: 'الوكيل لا يعمل',
     proxyText: (address: string) => `المشروع يعمل، لكن لن يُفتح ${ltr(address)} حتى يعود الوكيل.`,
     startProxy: 'تشغيل الوكيل',
+    standardPortsTitle: 'المنفذان 80 و443 غير متاحين',
+    standardPortsText: (address: string) =>
+      `يستخدمهما على الأرجح برنامج آخر، لذلك يُفتح المشروع حاليًا على العنوان ${ltr(address)}. أغلق ذلك البرنامج ثم حاول مرة أخرى.`,
     hostsTitle: (domain: string) => `لا يعرف هذا الجهاز مكان ${ltr(domain)} بعد`,
     hostsText: 'تعذّر على DJAMP PRO إضافة النطاق إلى ملف hosts، لذلك قد لا يُفتح الموقع.',
     certificateTitle: 'سيعرض متصفحك تحذيرًا لهذا الموقع',
     certificateText: 'شهادة الجذر الخاصة بـ\u00A0DJAMP PRO غير موثوقة على هذا الجهاز بعد.',
+    noCertificateTitle: (domain: string) => `لا توجد شهادة للنطاق ${ltr(domain)}`,
+    noCertificateText: `تعذّر على DJAMP PRO إنشاؤها، لذلك قد لا تعمل عناوين ${ltr('https://')}. أعد تشغيل المشروع للمحاولة مرة أخرى.`,
+    modulesTitle: 'لم يثبّت DJAMP PRO كل ما يستورده المشروع',
+    modulesText: (names: string[], file: string) =>
+      `لا يعرف إلى أي حزم تنتمي هذه الوحدات: ${names.map(ltr).join('، ')}. إن كان المشروع يحتاجها، فأضف حزمها إلى ${ltr(file)} ثم أعد تشغيله.`,
+    openEditor: 'فتح في المحرر',
     setUp: 'إعداد',
     sharedPortTitle: (name: string) => `يستخدم ${iso(name)} المنفذ نفسه`,
     sharedPortText: (port: number) => `يستخدم المشروعان المنفذ ${port}، لذلك يمكن تشغيل أحدهما فقط في الوقت نفسه.`,
@@ -909,6 +956,23 @@ const arMessages: Messages = {
   },
   toasts: {
     started: (name: string) => `${iso(name)} يعمل الآن`,
+    environment: ({ python, packages, source }) => {
+      const count = {
+        zero: 'دون حزم',
+        one: 'مع حزمة واحدة',
+        two: 'مع حزمتين',
+        few: `مع ${packages}\u00A0حزم`,
+        many: `مع ${packages}\u00A0حزمة`,
+        other: `مع ${packages}\u00A0حزمة`,
+      }[arabicPlural.select(packages)];
+      const origin = describeSource(source, {
+        code: 'شيفرة المشروع',
+        conda: (name) => `بيئة Conda المسماة ${iso(name)}`,
+        folder: (name) => `المجلد ${ltr(name)}`,
+        file: ltr,
+      });
+      return `يستخدم ${ltr(`Python ${python}`)} ${count}، بناءً على ${origin}.`;
+    },
     stopped: (name: string) => `تم إيقاف ${iso(name)}`,
     restarted: (name: string) => `أُعيد تشغيل ${iso(name)}`,
     startFailed: (name: string) => `تعذّر تشغيل ${iso(name)}`,

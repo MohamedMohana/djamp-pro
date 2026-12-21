@@ -1,4 +1,12 @@
-import type { CommandResult, HelperStatus, Project, ProjectStatus, ProxyStatus } from '../types';
+import type { DjampApi } from '../services/api';
+import type {
+  CommandResult,
+  HelperStatus,
+  Project,
+  ProjectEnvironment,
+  ProjectStatus,
+  ProxyStatus,
+} from '../types';
 
 /** How the window stands with the controller, the background service it talks to. */
 export type Connection =
@@ -9,12 +17,9 @@ export type Connection =
   /** It answered before and stopped answering. */
   | { phase: 'lost'; error: string };
 
+/** An action under way. Each one is an object of its own, which tells it apart from the next. */
 export interface PendingAction {
-  kind: 'start' | 'stop' | 'restart' | 'save';
-  /** Set once the host stopped waiting for a start the controller may still finish. */
-  unansweredSince?: number;
-  /** While unanswered: a poll has seen the project's process. */
-  sawProcess?: boolean;
+  kind: 'start' | 'stop' | 'restart' | 'save' | 'delete';
 }
 
 export interface ProjectProblem {
@@ -22,38 +27,37 @@ export interface ProjectProblem {
    * - `start`: the start failed; `message` says why, often with recent log lines.
    * - `port`: another program already answers on the project's port.
    * - `stop`: the stop request failed.
-   * - `unanswered`: nobody reported whether the start worked.
    */
-  kind: 'start' | 'port' | 'stop' | 'unanswered';
+  kind: 'start' | 'port' | 'stop';
   message: string;
 }
 
 /** What went wrong around a start that otherwise worked. */
 export interface StartWarnings {
+  /** The project's certificate could not be created. */
   certificate?: string;
   hosts?: string;
   proxy?: string;
+  /** The proxy runs, but ports 80 and 443 could not be taken. */
+  ports?: string;
+  /** Modules that were not installed, and the file their packages belong in. */
+  modules?: { names: string[]; file: string };
 }
 
-export interface StartResult {
-  message?: string;
-  hosts?: CommandResult;
-  proxy?: CommandResult;
-  certificateWarning?: string;
-}
+export type StartResult = Awaited<ReturnType<DjampApi['startProject']>>;
 
 /**
- * The status to show for a project. The controller derives its own status from
- * the port alone, so while a project starts it reports `stopped` or `error`,
- * and it forgets a failed start within seconds. An action in progress therefore
- * wins over a known problem, and a known problem wins over the reported status.
+ * The status to show for a project. The controller forgets a failed start
+ * within seconds, and it notices an action only a moment after it began. So an
+ * action in progress wins over a known problem, and a known problem wins over
+ * the reported status.
  */
 export function displayedStatus(
   project: Project,
   pending?: PendingAction,
   problem?: ProjectProblem,
 ): ProjectStatus {
-  if (pending) {
+  if (pending && pending.kind !== 'delete') {
     return pending.kind === 'stop' ? 'stopping' : 'starting';
   }
   if (problem && problem.kind !== 'stop') {
@@ -70,16 +74,26 @@ export function mainAction(project: Project, problem?: ProjectProblem): 'start' 
   if (problem && problem.kind !== 'stop') {
     return 'start';
   }
-  return project.status === 'running' || project.status === 'error' ? 'stop' : 'start';
+  return project.status === 'stopped' ? 'start' : 'stop';
+}
+
+/**
+ * Whether Stop can end the start that is under way. Not before the controller
+ * says that it is starting the project: until then the stop could come first,
+ * and the start would follow it.
+ */
+export function canEndStart(project: Project, pending?: PendingAction): boolean {
+  return project.status === 'starting' && pending?.kind !== 'stop' && pending?.kind !== 'delete';
 }
 
 /** Whether a new controller answer shows that a problem is over. */
 export function isSolved(problem: ProjectProblem, project: Project): boolean {
-  if (problem.kind === 'port' || problem.kind === 'stop') {
-    // For `port`, "running" only means that the other program still answers.
-    return project.status === 'stopped';
+  if (problem.kind === 'start') {
+    // "Starting" after a failure: only the host gave up waiting, the controller goes on.
+    return project.status === 'running' || project.status === 'starting';
   }
-  return project.status === 'running';
+  // For `port`, "running" only means that the other program still answers.
+  return project.status === 'stopped';
 }
 
 /** The controller answers a start on an occupied port with this message, not with an error. */
@@ -87,19 +101,28 @@ export function isPortInUse(message: string): boolean {
   return /^Port \d+ is already in use/.test(message);
 }
 
-/** The host gives up on a request after 45 seconds; the controller keeps working on it. */
-export function isUnanswered(message: string, elapsedMs: number): boolean {
-  return elapsedMs >= 40_000 && message.startsWith('request failed: ');
+/** The file in which a project should list a package it needs, as the controller advises. */
+function packageListOf({ source }: ProjectEnvironment): string {
+  const isFile = source !== 'code' && !/^conda environment | folder$/.test(source);
+  return isFile && !/\.(lock|txt)$/.test(source) ? source : 'requirements.txt';
 }
 
 export function startWarnings(result: StartResult | null | undefined): StartWarnings | undefined {
   const failure = (command?: CommandResult) =>
     command && !command.success ? command.error || command.output || '' : undefined;
+  const certificate = result?.certificateWarning ?? '';
+  const ports = result?.proxy?.success ? (result.proxy.warning ?? '') : '';
+  const environment = result?.environment;
 
   const warnings: StartWarnings = {
-    certificate: result?.certificateWarning || undefined,
+    // Whether the root certificate is trusted and the helper runs is known at any time, not only here.
+    certificate: certificate && !/not trusted/.test(certificate) ? certificate : undefined,
+    ports: ports && !/Helper is not installed/.test(ports) ? ports : undefined,
     hosts: failure(result?.hosts),
     proxy: failure(result?.proxy),
+    modules: environment?.notRecognized.length
+      ? { names: environment.notRecognized, file: packageListOf(environment) }
+      : undefined,
   };
   return Object.values(warnings).some((value) => value !== undefined) ? warnings : undefined;
 }

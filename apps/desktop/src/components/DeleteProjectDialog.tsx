@@ -65,7 +65,7 @@ export default function DeleteProjectDialog({ project, onClose }: DeleteProjectD
       }
     >
       <p className="pt-1">
-        {t.remove.text} {project.status === 'running' && t.remove.running}
+        {t.remove.text} {project.status !== 'stopped' && t.remove.running}
       </p>
       <label htmlFor="delete-name" className="mb-1.5 mt-4 block text-[var(--text-1)]">
         {t.remove.typeName(project.name)}

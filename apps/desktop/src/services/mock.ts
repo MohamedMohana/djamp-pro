@@ -1,4 +1,4 @@
-import type { AppSettings, CommandResult, Project } from '../types';
+import type { AppSettings, CommandResult, Project, ProjectEnvironment } from '../types';
 import type { DjampApi } from './api';
 
 /*
@@ -9,26 +9,31 @@ import type { DjampApi } from './api';
  * be reviewed in states that are hard to reach for real. Add `?mock=` with one
  * or more of these names, separated by commas:
  *
- *   empty         no projects yet
- *   many          a long list with long names
- *   slow          the controller needs 8 seconds to start
- *   not-found     the controller is missing from the app
- *   exited        the controller ends while starting
- *   timeout       the controller does not become healthy within 30 seconds
- *   lost          the controller goes away after 6 seconds and comes back later
- *   start-fails   every start fails with a traceback
- *   no-uv         every start fails because `uv` is missing
- *   no-conda      Conda projects do not start because `conda` is missing
- *   port-in-use   another program takes the port of a stopped project before it starts
- *   long-start    a start outlives the host's 45-second limit, then works
- *   crashed       a running project no longer answers
- *   stop-fails    every stop fails
- *   proxy-down    projects run but the proxy does not
- *   hosts-fail    a start cannot update /etc/hosts
- *   no-helper     the DJAMP Helper is not installed; installing it works
- *   helper-fails  the DJAMP Helper is not installed; installing it fails
- *   no-ca         the root certificate is not trusted; installing it works
- *   ca-fails      the root certificate is not trusted; installing it fails
+ *   empty              no projects yet
+ *   many               a long list with long names
+ *   slow               the controller needs 8 seconds to start
+ *   not-found          the controller is missing from the app
+ *   exited             the controller ends while starting
+ *   timeout            the controller does not become healthy within 30 seconds
+ *   lost               the controller goes away after 6 seconds and comes back later
+ *   start-fails        every start fails with a traceback
+ *   no-uv              every start fails because `uv` is missing
+ *   no-conda           Conda projects do not start because `conda` is missing
+ *   port-in-use        another program takes the port of a stopped project before it starts
+ *   long-start         a start installs the project's packages first, for 20 seconds
+ *   install-fails      a start fails because the project's packages contradict each other
+ *   offline            a start fails because packages cannot be downloaded
+ *   unknown-modules    a start works, but leaves out modules that no known package provides
+ *   certificate-fails  a start works, but cannot create the project's certificate
+ *   crashed            a running project no longer answers
+ *   stop-fails         every stop fails
+ *   proxy-down         projects run but the proxy does not
+ *   ports-taken        another program holds ports 80 and 443; the second reload gets them
+ *   hosts-fail         a start cannot update /etc/hosts
+ *   no-helper          the DJAMP Helper is not installed; installing it works
+ *   helper-fails       the DJAMP Helper is not installed; installing it fails
+ *   no-ca              the root certificate is not trusted; installing it works
+ *   ca-fails           the root certificate is not trusted; installing it fails
  */
 
 const scenarios = new Set(
@@ -54,6 +59,17 @@ Traceback (most recent call last):
   File "/Users/dev/projects/storefront/payments.py", line 2, in <module>
     import stripe
 ModuleNotFoundError: No module named 'stripe'`;
+
+const CONFLICT = `  × No solution found when resolving dependencies:
+  ╰─▶ Because django==4.2 depends on asgiref>=3.6.0,<4 and you require
+      django==4.2, we can conclude that you require asgiref>=3.6.0,<4.
+      And because you require asgiref==2.0, we can conclude that your
+      requirements are unsatisfiable.`;
+
+const NO_CONNECTION = `error: Failed to fetch: \`https://pypi.org/simple/django/\`
+  Caused by: error sending request for url (https://pypi.org/simple/django/)
+  Caused by: client error (Connect)
+  Caused by: dns error: failed to lookup address information`;
 
 function makeProject(overrides: Partial<Project>): Project {
   const path = overrides.path ?? '/Users/dev/projects/demo';
@@ -171,6 +187,10 @@ export function createMockApi(): DjampApi {
   const processes = new Map<string, { answers: boolean }>();
   const startedAt = new Map<string, number>();
   const failedLogs = new Set<string>();
+  /** Projects being started, each with a token for that one start. */
+  const starting = new Map<string, symbol>();
+  /** What building a project's environment wrote into its log. */
+  const environmentLogs = new Map<string, string>();
 
   const settings: AppSettings = {
     caInstalled: !is('no-ca', 'ca-fails'),
@@ -185,7 +205,8 @@ export function createMockApi(): DjampApi {
   let helperInstalled = !is('no-helper', 'helper-fails');
   let rootCaTrusted = settings.caInstalled;
   let proxyRunning = false;
-  let standardPortsHeld = true;
+  let reloadsUntilPortsAreFree = is('ports-taken') ? 2 : 0;
+  let standardPortsHeld = !is('ports-taken');
 
   if (projects.length > 0) {
     processes.set(projects[0].id, { answers: !is('crashed') });
@@ -205,6 +226,9 @@ export function createMockApi(): DjampApi {
   const occupied = new Set<string>();
 
   const status = (project: Project): Project['status'] => {
+    if (starting.has(project.id)) {
+      return 'starting';
+    }
     const process = processes.get(project.id);
     if (process?.answers || occupied.has(project.id)) {
       return 'running';
@@ -239,7 +263,96 @@ export function createMockApi(): DjampApi {
     return undefined;
   };
 
+  /** Builds a project's uv environment the first time; later starts find it as it was. */
+  const prepareEnvironment = async (project: Project): Promise<ProjectEnvironment> => {
+    const note = (text: string) =>
+      environmentLogs.set(project.id, `${environmentLogs.get(project.id) ?? ''}[DJAMP PRO] ${text}\n`);
+    const environment: ProjectEnvironment = {
+      created: is('long-start'),
+      python: '3.12',
+      source: 'requirements.txt',
+      packages: 31,
+      added: [],
+      notRecognized: is('unknown-modules') ? ['billing', 'reports_core'] : [],
+    };
+
+    if (is('no-uv')) {
+      await delay(500);
+      return refuse(
+        '`uv` is not installed or not in PATH, and this project runs with it. Install it with `brew install uv`, then start the project again.',
+      );
+    }
+    if (is('long-start', 'install-fails', 'offline')) {
+      note("Preparing the project's uv environment");
+      await delay(600);
+      note(`Created .venv with Python ${environment.python}`);
+      note(`Installing what ${environment.source} asks for`);
+      await delay(is('long-start') ? 18_000 : 1_200);
+    }
+    if (is('install-fails', 'offline')) {
+      const reason = is('offline') ? NO_CONNECTION : CONFLICT;
+      note(`Could not install the packages in ${environment.source}:\n${reason}`);
+      return refuse(`DJAMP PRO could not install the packages in ${environment.source}.\n\n${reason}`);
+    }
+    if (environment.created) {
+      note(`Environment ready: Python 3.12 with 31 packages, based on ${environment.source}.`);
+    }
+    return environment;
+  };
+
+  const standardPortsWarning = () => {
+    if (!settings.standardPortsEnabled || (helperInstalled && standardPortsHeld)) {
+      return '';
+    }
+    const reason = helperInstalled
+      ? 'failed to bind 127.0.0.1:80: Address already in use (os error 48)'
+      : 'DJAMP Helper is not installed/running. Install it from Settings to enable ports 80/443 without password prompts.';
+    return `${reason} Use https://<domain>:${settings.proxyPort}`;
+  };
+
+  const start = async (project: Project, wanted: () => boolean) => {
+    if (is('no-conda') && project.runtimeMode === 'conda') {
+      await delay(500);
+      return refuse('Conda runtime selected but `conda` is not in PATH');
+    }
+    failedLogs.delete(project.id);
+    const environment = project.runtimeMode === 'uv' ? await prepareEnvironment(project) : undefined;
+    if (!wanted()) {
+      return refuse('The project was stopped while it was starting.');
+    }
+    project.pythonVersion = environment?.python ?? project.pythonVersion;
+    await delay(700);
+    processes.set(project.id, { answers: false });
+    await delay(is('start-fails') ? 2_600 : 1_100);
+    if (is('start-fails') || !processes.has(project.id)) {
+      processes.delete(project.id);
+      failedLogs.add(project.id);
+      return refuse(`Project failed to start. Recent logs:\n${TRACEBACK}`);
+    }
+    processes.set(project.id, { answers: true });
+    startedAt.set(project.id, Date.now());
+    proxyRunning = !is('proxy-down');
+    return {
+      message: 'Project started',
+      hosts: is('hosts-fail') ? failed('User canceled the password request.') : done(),
+      proxy: is('proxy-down')
+        ? failed('`caddy` was not found in PATH')
+        : { ...done('Caddy reloaded'), warning: standardPortsWarning() },
+      certificateWarning: !project.httpsEnabled
+        ? ''
+        : is('certificate-fails')
+          ? 'Certificate setup failed. Check DJAMP PRO logs for details.'
+          : rootCaTrusted
+            ? ''
+            : 'DJAMP PRO Root CA is not trusted yet. Go to Settings -> Install Root CA to enable trusted HTTPS.',
+      environment,
+    };
+  };
+
   const launch = async (project: Project) => {
+    if (starting.has(project.id)) {
+      return { message: 'Project is already starting' };
+    }
     if (is('port-in-use')) {
       occupied.add(project.id);
     }
@@ -248,43 +361,16 @@ export function createMockApi(): DjampApi {
         message: `Port ${project.port} is already in use. Stop the conflicting process or change project port.`,
       };
     }
-    if (is('no-uv')) {
-      await delay(500);
-      return refuse('`uv` is not installed or not in PATH');
+    const token = Symbol(project.name);
+    const wanted = () => starting.get(project.id) === token;
+    starting.set(project.id, token);
+    try {
+      return await start(project, wanted);
+    } finally {
+      if (wanted()) {
+        starting.delete(project.id);
+      }
     }
-    if (is('no-conda') && project.runtimeMode === 'conda') {
-      await delay(500);
-      return refuse('Conda runtime selected but `conda` is not in PATH');
-    }
-    failedLogs.delete(project.id);
-    await delay(700);
-    processes.set(project.id, { answers: false });
-    if (is('start-fails')) {
-      await delay(2_600);
-      processes.delete(project.id);
-      failedLogs.add(project.id);
-      return refuse(`Project failed to start. Recent logs:\n${TRACEBACK}`);
-    }
-    if (is('long-start')) {
-      setTimeout(() => processes.set(project.id, { answers: true }), 52_000);
-      await delay(45_000);
-      return hostError(
-        `request failed: error sending request for url (http://127.0.0.1:8765/api/projects/${project.id}/start)`,
-      );
-    }
-    await delay(1_100);
-    processes.set(project.id, { answers: true });
-    startedAt.set(project.id, Date.now());
-    proxyRunning = !is('proxy-down');
-    return {
-      message: 'Project started',
-      hosts: is('hosts-fail') ? failed('User canceled the password request.') : done(),
-      proxy: is('proxy-down') ? failed('`caddy` was not found in PATH') : done(),
-      certificateWarning:
-        project.httpsEnabled && !rootCaTrusted
-          ? 'DJAMP PRO Root CA is not trusted yet. Go to Settings -> Install Root CA to enable trusted HTTPS.'
-          : '',
-    };
   };
 
   const checkDomains = (project: Pick<Project, 'domain' | 'aliases' | 'domainMode'>) => {
@@ -344,14 +430,17 @@ export function createMockApi(): DjampApi {
       await delay(400);
       projects.splice(projects.indexOf(find(id)), 1);
       processes.delete(id);
+      starting.delete(id);
     },
     startProject: async (id) => launch(find(id)),
     stopProject: async (id) => {
       find(id);
-      await delay(900);
       if (is('stop-fails')) {
+        await delay(900);
         return hostError('request failed: error sending request for url');
       }
+      starting.delete(id);
+      await delay(900);
       processes.delete(id);
     },
     restartProject: async (id) => {
@@ -392,7 +481,8 @@ export function createMockApi(): DjampApi {
         return failed('`caddy` was not found in PATH');
       }
       proxyRunning = true;
-      standardPortsHeld = true;
+      reloadsUntilPortsAreFree -= 1;
+      standardPortsHeld = reloadsUntilPortsAreFree <= 0;
       return done('Caddy reloaded');
     },
     disableStandardPorts: async () => {
@@ -488,16 +578,21 @@ export function createMockApi(): DjampApi {
       if (failedLogs.has(id)) {
         return TRACEBACK;
       }
+      const environmentLog = environmentLogs.get(id) ?? '';
       const since = startedAt.get(id);
       if (!since) {
-        return '';
+        return environmentLog;
       }
       const count = 6 + Math.min(Math.floor((Date.now() - since) / 4_000), 200);
       const lines = Array.from({ length: count }, (_, index) => {
         const time = new Date(since + index * 4_000).toTimeString().slice(0, 8);
         return `[${time}] ${LOG_LINES[index % LOG_LINES.length]}`;
       });
-      return ['Watching for file changes with StatReloader', 'System check identified no issues (0 silenced).', ...lines].join('\n');
+      return [
+        `${environmentLog}Watching for file changes with StatReloader`,
+        'System check identified no issues (0 silenced).',
+        ...lines,
+      ].join('\n');
     },
     detectProject: async (path) => {
       const lower = path.toLowerCase();

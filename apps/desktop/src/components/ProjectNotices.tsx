@@ -4,7 +4,7 @@ import { INSTALL_UV_URL, type ProjectTab, type SettingsTab } from '../navigation
 import { useOpeners } from '../openers';
 import { api } from '../services/api';
 import { projectStore, serviceStore, useProjects, useServices, type ProjectCondition } from '../state';
-import { proxyState, rootCaState } from '../state/status';
+import { proxyState, rootCaState, type StartWarnings } from '../state/status';
 import { useToast } from '../toast';
 import type { CommandResult, Project } from '../types';
 import { commandDetails, extractErrorMessage } from '../utils';
@@ -20,12 +20,19 @@ interface StartCause {
   fix?: 'module' | 'domain' | 'uv' | 'python';
 }
 
+/** Messages in which the technical part names the cause: log lines, or what uv said. */
+const TELLING_DETAILS = /Recent logs|Traceback|^DJAMP PRO could not/;
+
 /** Puts a failed start into words. The controller's own message stays available below. */
 function explainStart(message: string, usesUv: boolean, t: Messages['notices']): StartCause {
   const missing = /ModuleNotFoundError: No module named '([^'.]+)|^'([^']+)' is not installed/.exec(message);
   const causes = t.startCauses;
 
   if (/`uv` is not installed/.test(message)) return { text: causes.uv, fix: 'uv' };
+  if (/^DJAMP PRO could not/.test(message)) {
+    const offline = /Failed to (fetch|download)|error sending request|dns error/i.test(message);
+    return { text: offline ? causes.offline : causes.environment };
+  }
   if (/conda/i.test(message) && !/Recent logs/.test(message)) return { text: causes.conda, fix: 'python' };
   if (/^(Custom (interpreter|runtime)|No Python interpreter)/.test(message)) {
     return { text: causes.interpreter, fix: 'python' };
@@ -63,22 +70,31 @@ export default function ProjectNotices({
   const open = useOpeners();
   const { projects } = useProjects();
   const { proxy, helper, rootCa } = useServices();
-  const { status, busy, problem, warnings, pending } = condition;
+  const { status, busy, problem, warnings } = condition;
   const running = status === 'running';
   // The only environments that DJAMP PRO builds itself.
   const usesUv = (project.runtimeMode ?? 'uv') === 'uv';
   const longStart = useLasting(status === 'starting' && usesUv, 6_000);
+  const address = expectedUrl(project, proxy, helper);
+  const standardPortsActive = Boolean(proxy?.standardHttpActive && proxy.standardHttpsActive);
   const words = t.notices;
 
   const viewLogs = () => onEditField('logs', 'project-tab-logs');
   const start = () => projectStore.start(project.id);
 
-  const repair = async (request: () => Promise<CommandResult>, done: string, failed: string) => {
+  const repair = async (
+    request: () => Promise<CommandResult>,
+    done: string,
+    failed: string,
+    solves?: keyof StartWarnings,
+  ) => {
     try {
       const result = await request();
       if (result.success) {
         toast.success(done);
-        projectStore.dismissWarnings(project.id);
+        if (solves) {
+          projectStore.dismissWarning(project.id, solves);
+        }
       } else {
         toast.error(failed, commandDetails(result));
       }
@@ -90,8 +106,21 @@ export default function ProjectNotices({
 
   const notices: ReactNode[] = [];
 
-  if (longStart && pending) {
-    notices.push(<Notice key="first-start" tone="info" title={t.project.firstStart} />);
+  if (longStart) {
+    notices.push(
+      <Notice
+        key="first-start"
+        tone="info"
+        title={t.project.firstStart}
+        actions={
+          <Button size="sm" onClick={viewLogs}>
+            {words.viewLogs}
+          </Button>
+        }
+      >
+        {t.project.firstStartNext}
+      </Notice>,
+    );
   }
 
   if (problem && !busy) {
@@ -135,14 +164,12 @@ export default function ProjectNotices({
         </Notice>,
       );
     } else {
-      const cause: StartCause =
-        problem.kind === 'unanswered' ? { text: words.unansweredText } : explainStart(problem.message, usesUv, words);
-      const showsLog = /Recent logs|Traceback/.test(problem.message) || problem.kind === 'unanswered';
+      const cause = explainStart(problem.message, usesUv, words);
       notices.push(
         <Notice
           key="problem"
           tone="bad"
-          title={problem.kind === 'unanswered' ? words.unansweredTitle(project.name) : words.startTitle(project.name)}
+          title={words.startTitle(project.name)}
           onDismiss={dismiss}
           actions={
             <>
@@ -176,7 +203,7 @@ export default function ProjectNotices({
           }
         >
           {cause.text}
-          <ErrorDetails text={problem.message} open={showsLog} />
+          <ErrorDetails text={problem.message} open={TELLING_DETAILS.test(problem.message)} />
         </Notice>,
       );
     }
@@ -212,14 +239,35 @@ export default function ProjectNotices({
           <AsyncButton
             size="sm"
             variant="primary"
-            action={() => repair(api.reloadProxy, t.settings.proxyReloaded, t.settings.proxyReloadFailed)}
+            action={() => repair(api.reloadProxy, t.settings.proxyReloaded, t.settings.proxyReloadFailed, 'proxy')}
           >
             {words.startProxy}
           </AsyncButton>
         }
       >
-        {words.proxyText(expectedUrl(project, proxy, helper))}
+        {words.proxyText(address)}
         <ErrorDetails text={warnings?.proxy ?? ''} />
+      </Notice>,
+    );
+  } else if (running && warnings?.ports !== undefined && proxy && !standardPortsActive) {
+    notices.push(
+      <Notice
+        key="ports"
+        tone="warn"
+        title={words.standardPortsTitle}
+        onDismiss={() => projectStore.dismissWarning(project.id, 'ports')}
+        actions={
+          <AsyncButton
+            size="sm"
+            variant="primary"
+            action={() => repair(api.reloadProxy, t.settings.proxyReloaded, t.settings.proxyReloadFailed)}
+          >
+            {t.common.tryAgain}
+          </AsyncButton>
+        }
+      >
+        {words.standardPortsText(address)}
+        <ErrorDetails text={warnings.ports} />
       </Notice>,
     );
   }
@@ -230,12 +278,12 @@ export default function ProjectNotices({
         key="hosts"
         tone="warn"
         title={words.hostsTitle(project.domain)}
-        onDismiss={() => projectStore.dismissWarnings(project.id)}
+        onDismiss={() => projectStore.dismissWarning(project.id, 'hosts')}
         actions={
           <AsyncButton
             size="sm"
             variant="primary"
-            action={() => repair(api.syncHosts, t.settings.hostsSynced, t.settings.hostsSyncFailed)}
+            action={() => repair(api.syncHosts, t.settings.hostsSynced, t.settings.hostsSyncFailed, 'hosts')}
           >
             {t.settings.syncHosts}
           </AsyncButton>
@@ -260,6 +308,43 @@ export default function ProjectNotices({
         }
       >
         {words.certificateText}
+      </Notice>,
+    );
+  }
+
+  if (running && warnings?.certificate !== undefined) {
+    notices.push(
+      <Notice
+        key="no-certificate"
+        tone="warn"
+        title={words.noCertificateTitle(project.domain)}
+        onDismiss={() => projectStore.dismissWarning(project.id, 'certificate')}
+        actions={
+          <Button size="sm" variant="primary" onClick={() => void projectStore.restart(project.id)}>
+            {t.toolbar.restart}
+          </Button>
+        }
+      >
+        {words.noCertificateText}
+        <ErrorDetails text={warnings.certificate} />
+      </Notice>,
+    );
+  }
+
+  if (running && warnings?.modules) {
+    notices.push(
+      <Notice
+        key="modules"
+        tone="warn"
+        title={words.modulesTitle}
+        onDismiss={() => projectStore.dismissWarning(project.id, 'modules')}
+        actions={
+          <Button size="sm" onClick={() => void open.editor(project)}>
+            {words.openEditor}
+          </Button>
+        }
+      >
+        {words.modulesText(warnings.modules.names, warnings.modules.file)}
       </Notice>,
     );
   }

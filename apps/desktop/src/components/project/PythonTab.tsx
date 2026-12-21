@@ -7,7 +7,7 @@ import Switch from '../ui/Switch';
 import TextField from '../ui/TextField';
 import type { ProjectTabProps } from './tabProps';
 
-export default function PythonTab({ project, draft, errors, edit }: ProjectTabProps) {
+export default function PythonTab({ project, condition, draft, errors, edit }: ProjectTabProps) {
   const { t } = useI18n();
   const isDjango = (project.framework ?? 'django') === 'django';
 
@@ -68,6 +68,12 @@ export default function PythonTab({ project, draft, errors, edit }: ProjectTabPr
         {draft.runtimeMode === 'uv' && (
           <FormRow label={t.python.environmentFolder} plain>
             <LongCode text={project.venvPath || `${project.path}/.venv`} />
+          </FormRow>
+        )}
+        {/* Known for certain only after a start, which chooses the version. */}
+        {draft.runtimeMode === 'uv' && project.runtimeMode === 'uv' && condition.status === 'running' && (
+          <FormRow label={t.python.version} plain>
+            <bdi dir="ltr">{project.pythonVersion}</bdi>
           </FormRow>
         )}
       </Card>

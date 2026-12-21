@@ -20,7 +20,7 @@ The app module, the Python it runs with, the port, and further domains are under
 - Click `Start` at the top right
 - Click `Open Site`, or the address next to the project's name (usually `https://<project>.test`)
 
-The first start can take a few minutes, because DJAMP PRO installs the project's Python packages.
+The first start can take a few minutes, because DJAMP PRO installs the project's Python packages. The `Logs` tab shows how far it is, and `Stop` ends it. [Python environments](PYTHON_ENVIRONMENTS.md) explains how it finds out what your project needs.
 
 ## 4) Set up once
 

@@ -11,6 +11,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import djampMark from '../assets/djamp-mark.svg';
+import { useLasting } from '../hooks';
 import { useI18n } from '../i18n';
 import { useOpeners } from '../openers';
 import { projectStore, type ProjectCondition } from '../state';
@@ -50,6 +51,8 @@ function ToolbarButton({ icon: Icon, label, hint, onClick, disabled = false, pre
 
 function PowerButton({ project, condition }: { project: Project | null; condition: ProjectCondition | null }) {
   const { t } = useI18n();
+  // Offered only once a start takes a while: the second click of a double-click must not end it.
+  const longStart = useLasting(condition?.canEndStart ?? false, 3_000);
 
   if (!project || !condition) {
     return (
@@ -60,7 +63,7 @@ function PowerButton({ project, condition }: { project: Project | null; conditio
     );
   }
 
-  if (condition.busy) {
+  if (condition.busy && !longStart) {
     return (
       <button type="button" tabIndex={0} aria-disabled aria-busy className="power power-busy">
         <Spinner size={16} />
@@ -80,7 +83,7 @@ function PowerButton({ project, condition }: { project: Project | null; conditio
       onClick={() => void (stops ? projectStore.stop(project.id) : projectStore.start(project.id))}
       className={cn('power', stops ? 'power-stop' : 'power-start')}
     >
-      <Icon size={stops ? 13 : 15} fill="currentColor" aria-hidden />
+      {longStart ? <Spinner size={15} /> : <Icon size={stops ? 13 : 15} fill="currentColor" aria-hidden />}
       {stops ? t.toolbar.stop : t.toolbar.start}
     </button>
   );
@@ -169,7 +172,7 @@ export default function Toolbar({
           disabled={!stoppable}
         />
         <div className="ps-2">
-          <PowerButton project={project} condition={condition} />
+          <PowerButton key={project?.id} project={project} condition={condition} />
         </div>
       </div>
     </header>

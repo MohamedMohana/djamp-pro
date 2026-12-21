@@ -47,16 +47,17 @@ function App() {
   // Actions can end long after the user moved on to another project.
   useEffect(
     () =>
-      projectStore.onEvent(({ type, project: { id, name } }) => {
+      projectStore.onEvent(({ type, project: { id, name }, environment }) => {
+        const installed = environment?.created ? t.toasts.environment(environment) : undefined;
         switch (type) {
           case 'started':
-            toast.success(t.toasts.started(name));
+            toast.success(t.toasts.started(name), installed);
             break;
           case 'stopped':
             toast.success(t.toasts.stopped(name));
             break;
           case 'restarted':
-            toast.success(t.toasts.restarted(name));
+            toast.success(t.toasts.restarted(name), installed);
             break;
           default:
             // The project's own page explains what went wrong.
