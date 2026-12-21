@@ -56,8 +56,20 @@ jobs:
 
       - name: Create checksums
         run: |
+          set -euo pipefail
           cd apps/desktop/src-tauri/target/release/bundle
-          find . -type f -maxdepth 4 | sort | while read -r f; do shasum -a 256 "$f"; done > SHA256SUMS.txt
+          # GitHub publishes release assets with spaces replaced by dots
+          # ("DJAMP PRO_x.dmg" becomes "DJAMP.PRO_x.dmg"). List each DMG under
+          # its published name so `shasum -a 256 -c SHA256SUMS.txt` verifies a
+          # download as-is.
+          : > SHA256SUMS.txt
+          for dmg in dmg/*.dmg; do
+            hash="$(shasum -a 256 "$dmg" | awk '{print $1}')"
+            name="$(basename "$dmg")"
+            printf '%s  %s\n' "$hash" "${name// /.}" >> SHA256SUMS.txt
+          done
+          test -s SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
