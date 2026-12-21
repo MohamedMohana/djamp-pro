@@ -30,7 +30,6 @@ from .dependencies import (
     CodeNeeds,
     Declaration,
     InstalledPackages,
-    PythonHint,
     declared_names,
     django_versions,
     find_declaration,
@@ -291,8 +290,8 @@ class EnvironmentBuilder:
             # `python -m venv` always install setuptools; uv does not.
             versions.setdefault("setuptools", installed.versions["setuptools"])
         django = SpecifierSet(f"=={versions['django']}") if "django" in versions else None
-        newer = python_candidates(PythonHint(), django, installed.python, upward=True)
-        candidates = list(dict.fromkeys([installed.python, *newer]))[:5]
+        hint = find_python_hint(self.directories)
+        candidates = python_candidates(hint, django, installed.python, upward=True)[:5]
         self._origin = installed
         left_out = self._follow(versions, installed.versions, installed.compiled() | {"psycopg2-binary"}, candidates)
         if left_out is None:

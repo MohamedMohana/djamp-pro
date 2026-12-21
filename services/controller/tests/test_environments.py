@@ -104,7 +104,11 @@ class FakeUv:
 
 
 def _lines(path: str) -> List[str]:
-    return [line for line in Path(path).read_text().splitlines() if line.strip()]
+    """The requirements in a file and in the files it includes."""
+    lines: List[str] = []
+    for line in Path(path).read_text().splitlines():
+        lines += _lines(str(Path(path).parent / line[3:])) if line.startswith("-r ") else [line] if line.strip() else []
+    return lines
 
 
 @pytest.fixture
@@ -158,13 +162,17 @@ def test_nothing_runs_again_while_nothing_changes(build, uv: FakeUv) -> None:
     assert not result.created and result.source == "requirements.txt"
 
 
-@pytest.mark.parametrize("change", ["requirements", "code", "packages"])
+@pytest.mark.parametrize("change", ["requirements", "included", "code", "packages"])
 def test_a_change_is_noticed(build, uv: FakeUv, change: str) -> None:
-    (build.root / "requirements.txt").write_text("django\n")
+    (build.root / "deps").mkdir()
+    (build.root / "deps" / "base.txt").write_text("django\n")
+    (build.root / "requirements.txt").write_text("django\n" if change == "requirements" else "-r deps/base.txt\n")
     build()
     before = uv.count("pip", "install")
     if change == "requirements":
         (build.root / "requirements.txt").write_text("django\nflask\n")
+    elif change == "included":
+        (build.root / "deps" / "base.txt").write_text("django\nflask\n")
     elif change == "code":
         (build.root / "views.py").write_text("import flask\n")
     else:
@@ -355,6 +363,13 @@ def test_a_python_that_cannot_be_had_is_passed_over(build, uv: FakeUv, conda: Pa
     uv.unavailable, uv.nowhere = {"3.8"}, {"3.8"}
     assert build(previous=lambda: [("conda environment shop", conda)]).python == "3.9"
     assert uv.pythons == ["3.9"], "the versions were settled for this Python, no other would do"
+
+
+def test_a_stated_python_counts_for_more_than_the_old_environments(build, uv: FakeUv, conda: Path) -> None:
+    (build.root / "main.py").write_text(CODE)
+    (build.root / ".python-version").write_text("3.12\n")
+    result = build(previous=lambda: [("conda environment shop", conda)])
+    assert (result.python, result.source) == ("3.12", "conda environment shop")
 
 
 def test_an_interrupted_build_is_finished_the_same_way(build, uv: FakeUv, conda: Path, monkeypatch) -> None:

@@ -455,7 +455,12 @@ def watched_files(directories: Sequence[Path]) -> List[Path]:
             found.update(directory.glob(pattern))
         for pattern in ("*.txt", "*.in"):
             found.update((directory / "requirements").glob(pattern))
-    return sorted(path for path in found if path.is_file())
+    # Requirements files can include others from anywhere.
+    included: Set[Path] = set()
+    for path in found:
+        if path.suffix in (".txt", ".in"):
+            _requirement_lines(path, included)
+    return sorted(path for path in found | included if path.is_file())
 
 
 # ------------------------------------------------------------- Python version
@@ -487,8 +492,11 @@ _DJANGO_PYTHONS = {
 class PythonHint:
     """What the project says about the Python it runs on."""
 
-    version: str = ""  # one version, such as 3.10 or 3.10.4
-    allowed: str = ""  # a range, such as >=3.9
+    # The version it runs on, such as 3.10 or 3.10.4. It may come from a file that
+    # is out of date, a Dockerfile for example.
+    version: str = ""
+    # The versions it accepts, such as >=3.9.
+    allowed: str = ""
 
 
 def _python_version(text: str) -> str:
@@ -501,21 +509,22 @@ def find_python_hint(directories: Sequence[Path]) -> PythonHint:
     for directory in directories:
         pyproject = _read_toml(directory / "pyproject.toml")
         requires = _table(_read_toml(directory / "Pipfile"), "requires")
-        candidates = [
+        stated = [
             # pyenv-virtualenv writes the name of an environment here; that says nothing.
             *(_python_version(line) for line in _read_text(directory / ".python-version").splitlines()[:1]),
             _python_version(_read_text(directory / "runtime.txt")),
             _python_version(str(requires.get("python_full_version") or requires.get("python_version") or "")),
-            _conda_python(directory),
-            _exported_for_python(directory),
-            _docker_python(directory),
         ]
-        hint.version = hint.version or next((version for version in candidates if version), "")
+        implied = [_conda_python(directory), _exported_for_python(directory), _docker_python(directory)]
+        demanded = next((version for version in stated if version), "")
+        hint.version = hint.version or demanded or next((version for version in implied if version), "")
         if not hint.allowed:
             allowed = _table(pyproject, "project").get("requires-python")
             if not isinstance(allowed, str):
                 allowed = _table(pyproject, "tool", "poetry", "dependencies").get("python")
                 allowed = _poetry_specifiers(allowed) if isinstance(allowed, str) else ""
+            if demanded:
+                allowed = f"=={'.'.join(demanded.split('.')[:2])}.*"
             hint.allowed = allowed if _specifier_set(allowed) is not None else ""
     return hint
 
@@ -610,8 +619,8 @@ def python_candidates(
 ) -> List[str]:
     """Python versions to try for a project, best first.
 
-    `preferred` is the version to stay close to. With `upward`, it is the oldest
-    one to consider, for packages that worked on it and may not on an older one.
+    `preferred` is the version to stay close to. With `upward`, it is one that the
+    project ran on: the first choice, and nothing older is considered.
     """
     start = int(preferred.split(".")[1]) if re.fullmatch(r"3\.\d+(\.\d+)?", preferred) else 11
     allowed = _specifier_set(hint.allowed)
@@ -625,7 +634,7 @@ def python_candidates(
         for minor in _PYTHON_MINORS
         if (allowed is None or allowed.contains(f"3.{minor}.99") or allowed.contains(f"3.{minor}"))
         # No match means a Django newer than the table: nothing to go by.
-        and (not series or any(low <= minor <= high for low, high in series))
+        and (not series or (upward and minor == start) or any(low <= minor <= high for low, high in series))
     ]
     if upward:
         ordered = [minor for minor in fitting if minor >= start]
