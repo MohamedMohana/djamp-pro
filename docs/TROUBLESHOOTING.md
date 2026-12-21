@@ -45,7 +45,8 @@ Use elevated run for host/trust operations.
 ## 6) Runtime mode issues
 
 - `uv` mode: install `uv` and ensure project venv can be created.
-- `conda` mode: ensure `conda` is in `PATH` and env name is valid.
+- `conda` mode: ensure `conda` is installed and env name is valid.
+- "Not in `PATH`" although it works in your terminal: the released app does not use your shell's `PATH`. See [Where the app looks for tools](INSTALL_MACOS.md#where-the-app-looks-for-tools).
 - `system/custom` mode: verify interpreter path/command manually.
 
 ## 7) VS Code launch fails
