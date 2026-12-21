@@ -25,8 +25,8 @@ import DomainTab from './project/DomainTab';
 import EnvironmentTab from './project/EnvironmentTab';
 import GeneralTab from './project/GeneralTab';
 import LogsTab from './project/LogsTab';
+import ProjectSaveBar from './project/ProjectSaveBar';
 import PythonTab from './project/PythonTab';
-import SaveBar from './project/SaveBar';
 import CopyButton from './ui/CopyButton';
 import Pill, { type Tone } from './ui/Pill';
 import TabPanel from './ui/TabPanel';
@@ -184,7 +184,7 @@ export default function ProjectView({
       </div>
 
       {Object.keys(changes).length > 0 && (
-        <SaveBar
+        <ProjectSaveBar
           key={project.id}
           projectName={project.name}
           restarts={condition.mainAction === 'stop' && needsRestart(changes)}

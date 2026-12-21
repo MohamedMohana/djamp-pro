@@ -8,8 +8,8 @@
  * A quiet macOS window: grey toolbar and source list, white (or graphite)
  * cards, one blue accent, and green reserved for "running" and "start".
  *
- * Text colours reach at least 4.5:1 on every surface they are used on. Keep
- * --text-3 off tinted backgrounds: use --text-2 there.
+ * Text colours reach at least 4.5:1 on every surface they are used on, and the
+ * edges of fields 3:1. Keep --text-3 off tinted backgrounds: use --text-2 there.
  */
 
 :root {
@@ -74,7 +74,7 @@
   --button: rgba(255, 255, 255, 0.09);
   --button-hover: rgba(255, 255, 255, 0.14);
   --field: #1c1c1f;
-  --field-line: rgba(255, 255, 255, 0.24);
+  --field-line: rgba(255, 255, 255, 0.36);
   --switch-off: #787884;
   --tab-active: #4a4a52;
   --scroll-thumb: rgba(255, 255, 255, 0.18);
@@ -131,7 +131,7 @@
   --button: #ffffff;
   --button-hover: #f1f1f4;
   --field: #ffffff;
-  --field-line: rgba(20, 20, 30, 0.3);
+  --field-line: rgba(20, 20, 30, 0.47);
   --switch-off: #8a8a95;
   --tab-active: #ffffff;
   --scroll-thumb: rgba(20, 20, 30, 0.22);
@@ -664,6 +664,11 @@ input[type='number'].field::-webkit-outer-spin-button {
   flex-direction: column;
   gap: 0.5rem;
   pointer-events: none;
+}
+
+/* Messages stay clear of the buttons that save changes. */
+:root:has(.save-bar) .toast-viewport {
+  inset-block-end: 5rem;
 }
 
 .toast-card {

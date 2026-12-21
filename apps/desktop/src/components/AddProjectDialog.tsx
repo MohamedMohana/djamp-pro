@@ -443,7 +443,7 @@ export default function AddProjectDialog({ onClose, onAdded }: AddProjectDialogP
             type="button"
             tabIndex={0}
             aria-expanded={moreOpen}
-            aria-controls={id('more')}
+            aria-controls={moreOpen ? id('more') : undefined}
             onClick={() => setMoreOpen(!moreOpen)}
             className="flex items-center gap-1.5 rounded font-medium text-[var(--accent-text)]"
           >

@@ -55,6 +55,7 @@ function ProjectRow({ project, condition, selected, focusable, edited, onSelect 
         data-project={project.id}
         tabIndex={focusable ? 0 : -1}
         aria-current={selected || undefined}
+        title={`${project.name}\n${project.domain}`}
         onClick={onSelect}
         className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-[7px] text-start"
       >

@@ -12,6 +12,7 @@ import ErrorDetails from './ui/ErrorDetails';
 import FormRow from './ui/FormRow';
 import Notice from './ui/Notice';
 import Pill, { type Tone } from './ui/Pill';
+import SaveBar from './ui/SaveBar';
 import Segmented from './ui/Segmented';
 import Switch from './ui/Switch';
 import TabPanel from './ui/TabPanel';
@@ -84,7 +85,6 @@ export default function SettingsView({ tab, onSelectTab, ready, settings }: Sett
   const { draft, busy, failure } = settings;
 
   const needsController = tab !== 'general';
-  const invalid = Object.keys(settings.errors).length > 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -134,23 +134,14 @@ export default function SettingsView({ tab, onSelectTab, ready, settings }: Sett
       </div>
 
       {settings.changed && (
-        <div className="flex shrink-0 items-center gap-3 border-t border-[var(--line)] bg-[var(--toolbar)] px-6 py-3">
-          <div role="status" className="min-w-0 flex-1">
-            <p className="font-medium">{t.form.unsaved}</p>
-            {invalid && <p className="text-[12px] text-[var(--text-2)]">{t.form.fixFirst}</p>}
-          </div>
-          <Button onClick={settings.revert} disabled={busy === 'save'}>
-            {t.common.revert}
-          </Button>
-          <Button
-            variant="primary"
-            onClick={() => void settings.save()}
-            disabled={!ready || invalid || (busy !== null && busy !== 'save')}
-            busy={busy === 'save'}
-          >
-            {words.saveAndApply}
-          </Button>
-        </div>
+        <SaveBar
+          saveLabel={words.saveAndApply}
+          invalid={Object.keys(settings.errors).length > 0}
+          locked={!ready || busy !== null}
+          saving={busy === 'save'}
+          onSave={() => void settings.save()}
+          onRevert={settings.revert}
+        />
       )}
     </div>
   );
