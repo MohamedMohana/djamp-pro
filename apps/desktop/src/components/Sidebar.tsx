@@ -82,7 +82,8 @@ function ProjectRow({ project, condition, selected, focusable, edited, onSelect 
           </span>
           <span
             className={cn(
-              'block truncate text-[12px]',
+              // Positioned, so that it also clips the hidden status word.
+              'relative block truncate text-[12px]',
               status === 'error' ? 'text-[var(--bad-text)]' : 'text-[var(--text-2)]',
             )}
           >

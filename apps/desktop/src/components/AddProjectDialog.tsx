@@ -350,7 +350,7 @@ export default function AddProjectDialog({ onClose, onAdded }: AddProjectDialogP
       busy={submitting}
       onClose={onClose}
       onSubmit={() => void submit()}
-      className="w-[min(40rem,calc(100vw-3rem))]"
+      className="dialog-still w-[min(40rem,calc(100vw-3rem))]"
       footer={
         <>
           <Button onClick={onClose} disabled={submitting}>

@@ -7,7 +7,7 @@ import { expectedUrl, proxyPort } from '../../utils/addresses';
 import { domainModeOf, hasPublicDomain, normalizeDomain, type DomainMode } from '../../utils/projectForm';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
-import Code from '../ui/Code';
+import { LongCode } from '../ui/Code';
 import FormRow from '../ui/FormRow';
 import Notice from '../ui/Notice';
 import Select from '../ui/Select';
@@ -104,7 +104,7 @@ export default function DomainTab({ project, draft, errors, edit, onOpenSettings
           </FormRow>
         )}
         <FormRow label={t.domain.opensAt} plain>
-          <Code className="break-all">{url}</Code>
+          <LongCode text={url} />
           {needsPort && (
             <>
               <p className="mt-1 text-[12px] text-[var(--text-3)]">

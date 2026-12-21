@@ -156,7 +156,8 @@ body {
   overflow: hidden;
   font-size: 13px;
   color: var(--text-1);
-  background: var(--content);
+  /* macOS also paints the window's title bar with it, right above the toolbar. */
+  background: var(--toolbar);
 }
 
 /* Arabic letters need more room above and below than Latin ones. */
@@ -617,6 +618,11 @@ input[type='number'].field::-webkit-outer-spin-button {
   display: flex;
   flex-direction: column;
   animation: dialog-in 160ms cubic-bezier(0.21, 1.02, 0.73, 1);
+}
+
+/* The next step of a dialog that is open already. */
+.dialog-still[open] {
+  animation: none;
 }
 
 /* ::backdrop does not inherit custom properties in every WebKit we support. */

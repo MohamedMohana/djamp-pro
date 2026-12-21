@@ -1,6 +1,6 @@
 import { useI18n } from '../../i18n';
 import Card from '../ui/Card';
-import Code from '../ui/Code';
+import Code, { LongCode } from '../ui/Code';
 import FormRow from '../ui/FormRow';
 import Switch from '../ui/Switch';
 import TextField from '../ui/TextField';
@@ -74,12 +74,12 @@ export default function PythonTab({ project, draft, errors, edit }: ProjectTabPr
         )}
         {(runtime === 'system' || runtime === 'custom') && (
           <FormRow label={t.python.interpreter} plain>
-            <Code className="break-all">{project.customInterpreter || 'python3'}</Code>
+            <LongCode text={project.customInterpreter || 'python3'} />
           </FormRow>
         )}
         {runtime === 'uv' && (
           <FormRow label={t.python.packages} plain hint={t.python.packagesHint}>
-            <Code className="break-all">{project.venvPath || `${project.path}/.venv`}</Code>
+            <LongCode text={project.venvPath || `${project.path}/.venv`} />
           </FormRow>
         )}
       </Card>

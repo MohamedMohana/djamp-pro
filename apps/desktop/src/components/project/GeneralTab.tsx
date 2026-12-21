@@ -17,7 +17,7 @@ import { cn, commandDetails, extractErrorMessage } from '../../utils';
 import Spinner from '../Spinner';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
-import Code from '../ui/Code';
+import { LongCode } from '../ui/Code';
 import CopyButton from '../ui/CopyButton';
 import ErrorDetails from '../ui/ErrorDetails';
 import FormRow from '../ui/FormRow';
@@ -140,7 +140,7 @@ export default function GeneralTab({ project, condition, draft, errors, edit, on
         </FormRow>
         <FormRow label={t.general.folder} plain>
           <div className="-my-1 flex items-center gap-2">
-            <Code className="min-w-0 break-all">{project.path}</Code>
+            <LongCode text={project.path} className="min-w-0" />
             <span className="flex shrink-0">
               <CopyButton text={project.path} label={t.general.copyPath} />
               <IconButton icon={FolderOpen} label={t.general.openFolder} onClick={() => void open.folder(project)} />

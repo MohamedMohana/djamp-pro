@@ -205,7 +205,7 @@ export default function ProjectNotices({
           </AsyncButton>
         }
       >
-        {words.proxyText(expectedUrl(project, null, helper))}
+        {words.proxyText(expectedUrl(project, proxy, helper))}
         <ErrorDetails text={warnings?.proxy ?? ''} />
       </Notice>,
     );
