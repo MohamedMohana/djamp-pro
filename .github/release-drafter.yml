@@ -1,22 +1,37 @@
 name-template: 'DJAMP PRO $RESOLVED_VERSION'
 tag-template: 'v$RESOLVED_VERSION'
-change-template: '- $TITLE (#$NUMBER) @$AUTHOR'
+change-template: '- $CHANGE_TITLE ($CHANGE_REFERENCE) $CHANGE_AUTHORS'
 no-changes-template: '- No user-facing changes in this cycle.'
-version-resolver:
-  major:
-    labels: [breaking]
-  minor:
-    labels: [feature, enhancement]
-  patch:
-    labels: [bug, fix, documentation, chore]
-  default: patch
+# Categories are evaluated in order. `exclusive` lists a change once, under
+# the first category it matches, so a labelled fix that also touches a
+# lockfile is not repeated under "Dependency Updates".
 categories:
   - title: 'Features'
-    labels: [feature, enhancement]
+    semver-increment: minor
+    exclusive: true
+    when:
+      labels: [feature, enhancement]
   - title: 'Fixes'
-    labels: [bug, fix]
+    semver-increment: patch
+    exclusive: true
+    when:
+      labels: [bug, fix]
   - title: 'Docs and Maintenance'
-    labels: [documentation, chore]
+    semver-increment: patch
+    exclusive: true
+    when:
+      labels: [documentation, chore]
+  - title: 'Dependency Updates'
+    semver-increment: patch
+    when:
+      label: dependencies
+  # `breaking` forces a major bump; anything unmatched is a patch.
+  - type: version-resolver
+    semver-increment: major
+    when:
+      label: breaking
+  - type: version-resolver
+    semver-increment: patch
 template: |
   ## What's Changed
 
