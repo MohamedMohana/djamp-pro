@@ -1,0 +1,5 @@
+# Build-time only: freezes the controller for the desktop bundle
+# (scripts/build-controller.sh). Running or testing the controller does not
+# need it.
+-r requirements.txt
+pyinstaller==6.22.3

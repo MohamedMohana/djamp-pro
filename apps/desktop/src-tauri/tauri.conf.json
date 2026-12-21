@@ -17,6 +17,11 @@
       "icons/icon.ico"
     ],
     "category": "DeveloperTool",
+    "macOS": {
+      "files": {
+        "Resources/controller": "../../../services/controller/dist/djamp-controller"
+      }
+    },
     "shortDescription": "Django local environment manager",
     "longDescription": "DJAMP PRO is a local development environment manager for Django projects with custom domains, HTTPS, and service orchestration."
   },
