@@ -6,13 +6,13 @@ import { allowPublicDomains } from '../services/publicDomains';
 import { projectStore, useProjects, useServices, type ProjectCondition } from '../state';
 import { useToast } from '../toast';
 import type { Project, ProjectStatus } from '../types';
-import { cn, extractErrorMessage } from '../utils';
+import { cn, extractErrorMessage, withoutSaved } from '../utils';
 import { expectedUrl } from '../utils/addresses';
 import {
   changesOf,
   checkDraft,
-  domainModeOf,
   draftOf,
+  hasPublicDomain,
   needsRestart,
   reservedPorts,
   sharesPortWith,
@@ -56,7 +56,7 @@ interface ProjectViewProps {
   onSelectTab: (tab: ProjectTab) => void;
   /** Settings that were changed but not saved. */
   edits: Partial<ProjectDraft> | undefined;
-  onEdit: (edits: Partial<ProjectDraft> | undefined) => void;
+  onEdit: (update: (edits: Partial<ProjectDraft>) => Partial<ProjectDraft>) => void;
   onOpenSettings: (tab: SettingsTab) => void;
   onDelete: () => void;
 }
@@ -85,7 +85,7 @@ export default function ProjectView({
   const changes = changesOf(project, draft);
   const context = { projects, projectId: project.id, reservedPorts: reservedPorts(proxy) };
   const errors = checkDraft(draft, (project.framework ?? 'django') === 'django', context, t.form);
-  const edit = (next: Partial<ProjectDraft>) => onEdit({ ...edits, ...next });
+  const edit = (next: Partial<ProjectDraft>) => onEdit((current) => ({ ...current, ...next }));
   const twin = changes.port !== undefined ? sharesPortWith(changes.port, context) : undefined;
 
   const editField = (nextTab: ProjectTab, fieldId: string) => {
@@ -95,18 +95,27 @@ export default function ProjectView({
   };
 
   const save = async (restart: boolean) => {
-    if (domainModeOf(draft) === 'public_override') {
+    // Only for a change that asks for it: the user may have turned the setting off on purpose.
+    if (
+      changes.domainMode === 'public_override' ||
+      ((changes.domain !== undefined || changes.aliases !== undefined) && hasPublicDomain(draft))
+    ) {
       try {
         await allowPublicDomains();
       } catch (error) {
         return extractErrorMessage(error, t.common.unknownError);
       }
     }
-    const failure = await projectStore.save(project.id, changes, restart);
-    if (failure !== null) {
-      return failure || t.common.unknownError;
+    const outcome = await projectStore.save(project.id, changes, restart);
+    if (outcome === 'busy') {
+      toast.warning(t.form.notSavedYet);
+      return null;
     }
-    onEdit(undefined);
+    if (outcome !== 'saved') {
+      return outcome.error || t.common.unknownError;
+    }
+    // Anything typed since the click, which can be minutes ago, is still unsaved.
+    onEdit((current) => withoutSaved(current, draft));
     if (!restart) {
       toast.success(t.form.saved);
     }
@@ -192,7 +201,7 @@ export default function ProjectView({
           locked={condition.busy}
           note={twin && t.form.portShared(twin.name)}
           onSave={save}
-          onRevert={() => onEdit(undefined)}
+          onRevert={() => onEdit(() => ({}))}
         />
       )}
     </div>

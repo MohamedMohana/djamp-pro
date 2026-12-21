@@ -115,6 +115,11 @@ export function sharesPortWith(port: number, context: FormContext): Project | un
   return others(context).find((project) => project.port === port);
 }
 
+/** Every name a project answers to: the proxy adds `www.` to its domain. */
+function servedNames(domain: string, aliases: string[]): string[] {
+  return [domain, ...aliases, ...(domain.startsWith('www.') ? [] : [`www.${domain}`])];
+}
+
 export function checkDraft(
   draft: ProjectDraft,
   isDjango: boolean,
@@ -128,7 +133,7 @@ export function checkDraft(
 
   // The web proxy refuses its whole configuration when two sites share a name.
   const owner = (name: string) =>
-    others(context).find((project) => project.domain === name || project.aliases.includes(name));
+    others(context).find((project) => servedNames(project.domain, project.aliases).includes(name));
 
   if (!draft.name.trim()) {
     errors.name = t.nameRequired;
@@ -139,7 +144,7 @@ export function checkDraft(
   } else if (!HOSTNAME.test(domain)) {
     errors.domain = t.domainInvalid;
   } else {
-    const taken = owner(domain);
+    const taken = servedNames(domain, []).map(owner).find(Boolean);
     if (taken) {
       errors.domain = t.domainTaken(taken.name);
     }

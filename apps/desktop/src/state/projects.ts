@@ -42,6 +42,9 @@ export interface ProjectEvent {
   environment?: ProjectEnvironment;
 }
 
+/** `busy`: nothing was sent, because another action is under way for the project. */
+export type SaveOutcome = 'saved' | 'busy' | { error: string };
+
 export interface ProjectStore {
   getState: () => ProjectsState;
   subscribe: (listener: () => void) => () => void;
@@ -56,14 +59,19 @@ export interface ProjectStore {
   /** Stops a project, or ends its start. */
   stop: (id: string) => Promise<void>;
   restart: (id: string) => Promise<void>;
-  /** Saves changes, optionally restarting the project. Resolves with an error message or null. */
-  save: (id: string, changes: Partial<Project>, restart: boolean) => Promise<string | null>;
+  /** Saves changes, optionally restarting the project. */
+  save: (id: string, changes: Partial<Project>, restart: boolean) => Promise<SaveOutcome>;
   /** Adds a project and resolves with its new ID. Rejects when the controller refuses it. */
   add: (project: NewProject) => Promise<string | null>;
   remove: (id: string) => Promise<void>;
   dismissProblem: (id: string) => void;
   dismissWarning: (id: string, kind: keyof StartWarnings) => void;
+  /** The proxy or the hosts file works again, which holds for every project. */
+  settle: (kind: SharedWarning) => void;
 }
+
+/** Warnings about something that all projects share. */
+export type SharedWarning = 'proxy' | 'hosts';
 
 const POLL_MS = 2_000;
 const RETRY_LIMIT_MS = 15_000;
@@ -146,6 +154,24 @@ export function createProjectStore(api: ProjectsApi): ProjectStore {
     set({ connection: { phase: answeredOnce ? 'lost' : 'failed', error: message } });
   };
 
+  const settle = (kind: SharedWarning) => {
+    set({
+      warnings: Object.fromEntries(
+        Object.entries(state.warnings).map(([id, warnings]) => [id, warnings && { ...warnings, [kind]: undefined }]),
+      ),
+    });
+  };
+
+  const stopFailed = async (project: Project, action: PendingAction, error: unknown) => {
+    if (state.pending[project.id] !== action) {
+      return;
+    }
+    put('problems', project.id, { kind: 'stop', message: extractErrorMessage(error, '') });
+    if (await finish(project.id, action)) {
+      emit({ type: 'stop-failed', project });
+    }
+  };
+
   const runStart = async (
     project: Project,
     action: PendingAction,
@@ -156,11 +182,18 @@ export function createProjectStore(api: ProjectsApi): ProjectStore {
     let problem: ProjectProblem | undefined;
     try {
       result = (await request()) ?? undefined;
-      if (isPortInUse(result?.message ?? '')) {
-        problem = { kind: 'port', message: result?.message ?? '' };
+      const message = result?.message ?? '';
+      if (isPortInUse(message)) {
+        problem = { kind: 'port', message };
       }
     } catch (error) {
       problem = { kind: 'start', message: extractErrorMessage(error, '') };
+    }
+    if (result?.proxy?.success) {
+      settle('proxy');
+    }
+    if (result?.hosts?.success) {
+      settle('hosts');
     }
     if (state.pending[project.id] !== action) {
       // It was stopped or deleted meanwhile, so how this start ended is no news.
@@ -223,15 +256,14 @@ export function createProjectStore(api: ProjectsApi): ProjectStore {
         return;
       }
       const action = begin(id, 'stop');
-      let type: ProjectEvent['type'] = 'stopped';
       try {
         await api.stopProject(id);
       } catch (error) {
-        put('problems', id, { kind: 'stop', message: extractErrorMessage(error, '') });
-        type = 'stop-failed';
+        await stopFailed(project, action, error);
+        return;
       }
       if (await finish(id, action)) {
-        emit({ type, project });
+        emit({ type: 'stopped', project });
       }
     },
     restart: async (id) => {
@@ -239,42 +271,67 @@ export function createProjectStore(api: ProjectsApi): ProjectStore {
       if (!project || state.pending[id]) {
         return;
       }
-      await runStart(project, begin(id, 'restart'), () => api.restartProject(id), 'restarted');
+      const warned = state.warnings[id] !== undefined;
+      const action = begin(id, 'restart');
+      if (!warned) {
+        await runStart(project, action, () => api.restartProject(id), 'restarted');
+        return;
+      }
+      // The answer to a restart leaves out what its start said. To know whether
+      // a warning is over, take the same two steps as the controller does.
+      try {
+        await api.stopProject(id);
+      } catch (error) {
+        await stopFailed(project, action, error);
+        return;
+      }
+      if (state.pending[id] === action) {
+        await runStart(project, action, () => api.startProject(id), 'restarted');
+      }
     },
     save: async (id, changes, restart) => {
       const project = find(id);
       if (!project || state.pending[id]) {
-        return null;
+        return 'busy';
       }
       if (!restart) {
         try {
           await api.updateProject(id, changes);
         } catch (error) {
-          return extractErrorMessage(error, '');
+          return { error: extractErrorMessage(error, '') };
         }
         await reload();
-        return null;
+        return 'saved';
       }
 
       // Stopping a project ends whatever listens on its port, so a new port is
       // saved only after the project stopped on the old one. Otherwise the stop
       // would end an unrelated program that already uses the new port.
       const { port, ...others } = changes;
+      // Unless another project has the old port too: it may be the one that
+      // runs there. A start on the new port ends this project's old process.
+      const shared = state.projects.some((other) => other.id !== id && other.port === project.port);
       const action = begin(id, 'save');
       try {
-        if (Object.keys(others).length > 0) {
-          await api.updateProject(id, others);
-        }
-        await api.stopProject(id);
-        if (port !== undefined) {
-          await api.updateProject(id, { port });
+        if (port !== undefined && shared) {
+          await api.updateProject(id, changes);
+        } else {
+          if (Object.keys(others).length > 0) {
+            await api.updateProject(id, others);
+          }
+          await api.stopProject(id);
+          if (port !== undefined) {
+            await api.updateProject(id, { port });
+          }
         }
       } catch (error) {
         await finish(id, action);
-        return extractErrorMessage(error, '');
+        return { error: extractErrorMessage(error, '') };
       }
-      await runStart({ ...project, ...changes }, action, () => api.startProject(id), 'restarted');
-      return null;
+      if (state.pending[id] === action) {
+        await runStart({ ...project, ...changes }, action, () => api.startProject(id), 'restarted');
+      }
+      return 'saved';
     },
     add: async (project) => {
       const known = new Set(state.projects.map((item) => item.id));
@@ -292,7 +349,12 @@ export function createProjectStore(api: ProjectsApi): ProjectStore {
         await finish(id, action);
       }
     },
-    dismissProblem: (id) => put('problems', id, undefined),
+    dismissProblem: (id) => {
+      const problem = state.problems[id];
+      // Still true, and it keeps Stop from ending the program that holds the port.
+      put('problems', id, problem?.kind === 'port' ? { ...problem, hidden: true } : undefined);
+    },
+    settle,
     dismissWarning: (id, kind) => put('warnings', id, { ...state.warnings[id], [kind]: undefined }),
   };
 }

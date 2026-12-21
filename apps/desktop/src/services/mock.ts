@@ -374,6 +374,9 @@ export function createMockApi(): DjampApi {
   };
 
   const checkDomains = (project: Pick<Project, 'domain' | 'aliases' | 'domainMode'>) => {
+    if (project.domainMode === 'public_override' && !settings.anyDomainOverrideEnabled) {
+      return 'Public-domain overrides are disabled. Enable Settings -> Allow Public-Domain Overrides first.';
+    }
     for (const domain of [project.domain, ...project.aliases]) {
       if (!domain) {
         return 'Domain is empty';

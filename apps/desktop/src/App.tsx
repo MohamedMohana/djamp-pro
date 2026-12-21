@@ -14,9 +14,13 @@ import type { ProjectTab, SettingsTab } from './navigation';
 import { conditionOf, projectStore, serviceStore, useProjects } from './state';
 import { useAppSettings } from './state/useAppSettings';
 import { useToast } from './toast';
-import type { ProjectDraft } from './utils/projectForm';
+import type { Project } from './types';
+import { changesOf, draftOf, type ProjectDraft } from './utils/projectForm';
 
 const isMac = navigator.platform.startsWith('Mac');
+
+const isChanged = (project: Project, edits: Partial<ProjectDraft> = {}) =>
+  Object.keys(edits).length > 0 && Object.keys(changesOf(project, { ...draftOf(project), ...edits })).length > 0;
 
 function App() {
   const { t } = useI18n();
@@ -40,6 +44,9 @@ function App() {
   const project = known && !settingsTab ? selected : null;
   const deleting = projects.find((item) => item.id === deletingId);
   const visibleId = project?.id;
+  const editedIds = new Set(
+    projects.filter((item) => isChanged(item, edits[item.id])).map((item) => item.id),
+  );
 
   useEffect(() => projectStore.connect(), []);
   useEffect(() => (ready ? serviceStore.connect() : undefined), [ready]);
@@ -116,7 +123,9 @@ function App() {
         tab={projectTab}
         onSelectTab={setProjectTab}
         edits={edits[project.id]}
-        onEdit={(next) => setEdits((current) => ({ ...current, [project.id]: next }))}
+        onEdit={(update) =>
+          setEdits((current) => ({ ...current, [project.id]: update(current[project.id] ?? {}) }))
+        }
         onOpenSettings={setSettingsTab}
         onDelete={() => setDeletingId(project.id)}
       />
@@ -137,7 +146,7 @@ function App() {
         <Sidebar
           searchRef={searchRef}
           selectedId={selected?.id ?? null}
-          editedIds={new Set(Object.keys(edits).filter((id) => edits[id]))}
+          editedIds={editedIds}
           settingsTab={settingsTab}
           onSelect={selectProject}
           onOpenSettings={setSettingsTab}

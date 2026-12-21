@@ -59,3 +59,10 @@ export async function copyText(text: string): Promise<boolean> {
     return false;
   }
 }
+
+/** What is left of the edits once `saved` is stored: values that changed again since then. */
+export function withoutSaved<T extends object>(edits: T, saved: Partial<T>): T {
+  return Object.fromEntries(
+    Object.entries(edits).filter(([key, value]) => saved[key as keyof T] !== value),
+  ) as T;
+}

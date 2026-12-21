@@ -5,8 +5,9 @@ import type { SettingsTab } from '../navigation';
 import { api } from '../services/api';
 import { useToast } from '../toast';
 import type { AppSettings, CommandResult } from '../types';
-import { commandDetails, extractErrorMessage, withTimeout } from '../utils';
-import { serviceStore } from '.';
+import { commandDetails, extractErrorMessage, withoutSaved, withTimeout } from '../utils';
+import { projectStore, serviceStore } from '.';
+import type { SharedWarning } from './projects';
 
 /** The settings that wait for "Save & Apply", as they are being changed. */
 export interface SettingsDraft {
@@ -45,6 +46,8 @@ interface ActionPlan {
   success: string;
   failure: string;
   confirm?: ConfirmOptions;
+  /** The warning on the projects' pages that a success makes untrue. */
+  solves?: SharedWarning;
 }
 
 export interface AppSettingsState {
@@ -166,6 +169,9 @@ export function useAppSettings(ready: boolean, tab: SettingsTab | null): AppSett
         fail(commandDetails(result));
       } else {
         toast.success(plan.success);
+        if (plan.solves) {
+          projectStore.settle(plan.solves);
+        }
         if (result?.warning) {
           toast.warning(result.warning);
         }
@@ -211,10 +217,12 @@ export function useAppSettings(ready: boolean, tab: SettingsTab | null): AppSett
         return;
       }
       setSaved((current) => current && { ...current, ...changes });
-      setEdits({});
+      // Anything typed since the click is still unsaved.
+      setEdits((current) => withoutSaved(current, edits));
       try {
         const result = await withTimeout(api.reloadProxy(), 30_000, words.timedOut);
         if (result.success) {
+          projectStore.settle('proxy');
           toast.success(words.saved);
         } else {
           fail(words.applyFailed, commandDetails(result));
@@ -234,6 +242,7 @@ export function useAppSettings(ready: boolean, tab: SettingsTab | null): AppSett
         request: api.reloadProxy,
         success: words.proxyReloaded,
         failure: words.proxyReloadFailed,
+        solves: 'proxy',
       }),
     releasePorts: () =>
       run({
@@ -253,6 +262,7 @@ export function useAppSettings(ready: boolean, tab: SettingsTab | null): AppSett
         request: api.syncHosts,
         success: words.hostsSynced,
         failure: words.hostsSyncFailed,
+        solves: 'hosts',
       }),
     clearHosts: () =>
       run({
@@ -326,6 +336,9 @@ export function useAppSettings(ready: boolean, tab: SettingsTab | null): AppSett
           }
           // The proxy takes over ports 80 and 443 now that the helper allows it.
           const reload = await withTimeout(api.reloadProxy(), 30_000, words.timedOut);
+          if (reload.success) {
+            projectStore.settle('proxy');
+          }
           if (!reload.success || reload.warning) {
             report({
               tab: 'helper',

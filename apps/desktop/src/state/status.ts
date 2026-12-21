@@ -30,6 +30,8 @@ export interface ProjectProblem {
    */
   kind: 'start' | 'port' | 'stop';
   message: string;
+  /** The user closed its notice. */
+  hidden?: boolean;
 }
 
 /** What went wrong around a start that otherwise worked. */

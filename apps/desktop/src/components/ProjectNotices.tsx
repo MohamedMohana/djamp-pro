@@ -4,7 +4,8 @@ import { INSTALL_UV_URL, type ProjectTab, type SettingsTab } from '../navigation
 import { useOpeners } from '../openers';
 import { api } from '../services/api';
 import { projectStore, serviceStore, useProjects, useServices, type ProjectCondition } from '../state';
-import { proxyState, rootCaState, type StartWarnings } from '../state/status';
+import type { SharedWarning } from '../state/projects';
+import { proxyState, rootCaState } from '../state/status';
 import { useToast } from '../toast';
 import type { CommandResult, Project } from '../types';
 import { commandDetails, extractErrorMessage } from '../utils';
@@ -86,14 +87,14 @@ export default function ProjectNotices({
     request: () => Promise<CommandResult>,
     done: string,
     failed: string,
-    solves?: keyof StartWarnings,
+    solves?: SharedWarning,
   ) => {
     try {
       const result = await request();
       if (result.success) {
         toast.success(done);
         if (solves) {
-          projectStore.dismissWarning(project.id, solves);
+          projectStore.settle(solves);
         }
       } else {
         toast.error(failed, commandDetails(result));
@@ -123,7 +124,7 @@ export default function ProjectNotices({
     );
   }
 
-  if (problem && !busy) {
+  if (problem && !busy && !problem.hidden) {
     const dismiss = () => projectStore.dismissProblem(project.id);
     if (problem.kind === 'port') {
       notices.push(
@@ -260,7 +261,7 @@ export default function ProjectNotices({
           <AsyncButton
             size="sm"
             variant="primary"
-            action={() => repair(api.reloadProxy, t.settings.proxyReloaded, t.settings.proxyReloadFailed)}
+            action={() => repair(api.reloadProxy, t.settings.proxyReloaded, t.settings.proxyReloadFailed, 'proxy')}
           >
             {t.common.tryAgain}
           </AsyncButton>
