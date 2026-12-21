@@ -32,7 +32,7 @@ export default function SaveBar({
   const text = invalid ? t.form.fixFirst : note;
 
   return (
-    <div className="save-bar shrink-0 border-t border-[var(--line)] bg-[var(--toolbar)] px-6 py-3">
+    <div className="shrink-0 border-t border-[var(--line)] bg-[var(--toolbar)] px-6 py-3">
       <div className="flex min-h-[2.25rem] items-center gap-3">
         <div role={failure !== null ? 'alert' : 'status'} className="min-w-0 flex-1">
           <p className="font-medium">{failure !== null ? t.form.saveFailed : t.form.unsaved}</p>

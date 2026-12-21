@@ -660,9 +660,10 @@ input[type='number'].field::-webkit-outer-spin-button {
 
 /* ---------- Toasts ---------- */
 
+/* Below the Start button and beside the page title, where it covers no control. */
 .toast-viewport {
   position: fixed;
-  inset-block-end: 1rem;
+  inset-block-start: 68px;
   inset-inline-end: 1rem;
   z-index: 100;
   display: flex;
@@ -670,11 +671,6 @@ input[type='number'].field::-webkit-outer-spin-button {
   flex-direction: column;
   gap: 0.5rem;
   pointer-events: none;
-}
-
-/* Messages stay clear of the buttons that save changes. */
-:root:has(.save-bar) .toast-viewport {
-  inset-block-end: 5rem;
 }
 
 .toast-card {
@@ -692,14 +688,14 @@ input[type='number'].field::-webkit-outer-spin-button {
 
 .toast-leave {
   opacity: 0;
-  transform: translateY(6px);
+  transform: translateY(-6px);
   transition: opacity 160ms ease, transform 160ms ease;
 }
 
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.98);
+    transform: translateY(-10px) scale(0.98);
   }
 }
 
