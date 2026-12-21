@@ -33,7 +33,7 @@ Python Controller Sidecar (services/controller)
 
 ### 2) Tauri host (`apps/desktop/src-tauri`)
 
-- Starts controller sidecar automatically
+- Starts controller sidecar automatically: the frozen copy inside the app bundle in a packaged app, `services/controller` from the checkout in development
 - Exposes all app commands (`commands.rs`)
 - Proxies UI calls to sidecar HTTP API
 - OS launch helpers (browser/editor/shell)

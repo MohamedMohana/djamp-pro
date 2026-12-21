@@ -8,8 +8,9 @@
 curl -sS http://127.0.0.1:8765/health
 ```
 
-- If unhealthy, ensure controller deps are installed in:
+- If unhealthy when running from source, ensure controller deps are installed in:
   - `services/controller/.venv`
+- The released app carries its own controller in `DJAMP PRO.app/Contents/Resources/controller/` and needs no Python. If it is unhealthy, quit the app, make sure nothing else is using port 8765 (`lsof -nP -iTCP:8765 -sTCP:LISTEN`), and open it again.
 
 ## 2) "Permission denied" updating hosts file
 
