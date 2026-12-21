@@ -78,7 +78,7 @@ See [Quickstart](#quickstart) below, or [`docs/BUILD.md`](docs/BUILD.md) for pac
 
 ## Quickstart
 
-**Requirements:** Node.js 18+, npm, Python 3.10+, and the Rust toolchain (for the Tauri/native pieces). Recommended extras: [`uv`](https://github.com/astral-sh/uv), `psql` + `pg_isready`, and the `code` CLI for VS Code integration.
+**Requirements:** Node.js 20.19+, npm, Python 3.10+, and the Rust toolchain (for the Tauri/native pieces). Recommended extras: [`uv`](https://github.com/astral-sh/uv), `psql` + `pg_isready`, and the `code` CLI for VS Code integration.
 
 ```bash
 # 1. Install JS dependencies

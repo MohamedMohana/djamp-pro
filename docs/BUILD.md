@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Node.js 18+
+- Node.js 20.19+
 - Rust stable toolchain
 - Python 3.9+
 - OpenSSL available in `PATH`
