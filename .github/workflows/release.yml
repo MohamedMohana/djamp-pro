@@ -26,7 +26,9 @@ jobs:
           fi
 
   build-macos:
-    runs-on: macos-14
+    # Same image policy as the rust-check-tauri CI job: a pinned macOS image
+    # is eventually retired, which would cancel the release build outright.
+    runs-on: macos-latest
     needs: [validate-tag]
     steps:
       - name: Checkout

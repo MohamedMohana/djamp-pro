@@ -58,8 +58,37 @@ jobs:
               ? Math.floor((Date.now() - Date.parse(latestPublishedAt)) / 86400000)
               : 9999;
 
+            const openReleaseIssues = (
+              await github.paginate(github.rest.issues.listForRepo, {
+                owner,
+                repo,
+                state: "open",
+                labels: "release",
+                per_page: 100
+              })
+            ).filter((issue) => !issue.pull_request);
+            const existing = openReleaseIssues.find((issue) => issue.title === title);
+
             if (daysSince < cadenceDays) {
               core.info(`Latest release is ${daysSince} days old; cadence OK.`);
+              // A release went out since the reminder was opened: close it
+              // instead of leaving a satisfied reminder open indefinitely.
+              if (existing) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: existing.number,
+                  body: `Closing: \`${latest.tag_name}\` was published ${daysSince} day(s) ago (${latest.html_url}).`
+                });
+                await github.rest.issues.update({
+                  owner,
+                  repo,
+                  issue_number: existing.number,
+                  state: "closed",
+                  state_reason: "completed"
+                });
+                core.info(`Closed satisfied release reminder #${existing.number}`);
+              }
               return;
             }
 
@@ -80,15 +109,6 @@ jobs:
               "- [ ] Publish release and announce in discussions"
             ].join("\n");
 
-            const openReleaseIssues = await github.paginate(github.rest.issues.listForRepo, {
-              owner,
-              repo,
-              state: "open",
-              labels: "release",
-              per_page: 100
-            });
-
-            const existing = openReleaseIssues.find((issue) => issue.title === title);
             if (existing) {
               core.info(`Release reminder already open: #${existing.number}`);
               await github.rest.issues.update({

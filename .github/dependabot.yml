@@ -23,7 +23,7 @@ updates:
       time: "05:10"
       timezone: "Asia/Riyadh"
     open-pull-requests-limit: 1
-    labels: ["dependencies", "javascript"]
+    labels: ["dependencies", "javascript", "area:desktop"]
     commit-message:
       prefix: "chore(deps)"
     ignore:
@@ -61,7 +61,7 @@ updates:
       time: "05:20"
       timezone: "Asia/Riyadh"
     open-pull-requests-limit: 1
-    labels: ["dependencies", "rust"]
+    labels: ["dependencies", "rust", "area:desktop"]
     commit-message:
       prefix: "chore(deps)"
     groups:
@@ -76,7 +76,7 @@ updates:
       time: "05:30"
       timezone: "Asia/Riyadh"
     open-pull-requests-limit: 1
-    labels: ["dependencies", "rust"]
+    labels: ["dependencies", "rust", "area:helper"]
     commit-message:
       prefix: "chore(deps)"
     groups:
@@ -91,7 +91,7 @@ updates:
       time: "05:40"
       timezone: "Asia/Riyadh"
     open-pull-requests-limit: 1
-    labels: ["dependencies", "python"]
+    labels: ["dependencies", "python", "area:controller"]
     commit-message:
       prefix: "chore(deps)"
     groups:
@@ -106,7 +106,7 @@ updates:
       time: "05:50"
       timezone: "Asia/Riyadh"
     open-pull-requests-limit: 1
-    labels: ["dependencies", "github_actions"]
+    labels: ["dependencies", "github_actions", "area:ci"]
     commit-message:
       prefix: "chore(deps)"
     groups:

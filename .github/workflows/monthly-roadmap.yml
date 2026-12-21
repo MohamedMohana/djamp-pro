@@ -41,17 +41,49 @@ jobs:
             await ensureLabel("release", "5319e7", "Release management work");
             await ensureLabel("needs-triage", "fbca04", "Needs maintainer triage");
 
-            const openRoadmap = await github.paginate(github.rest.issues.listForRepo, {
-              owner,
-              repo,
-              state: "open",
-              labels: "roadmap",
-              per_page: 100
-            });
+            // Look at closed issues too, so a manual re-run never duplicates a
+            // month that was already triaged and closed.
+            const roadmapIssues = (
+              await github.paginate(github.rest.issues.listForRepo, {
+                owner,
+                repo,
+                state: "all",
+                labels: "roadmap",
+                per_page: 100
+              })
+            ).filter((issue) => !issue.pull_request);
 
-            const existing = openRoadmap.find((issue) => issue.title === title);
+            // Earlier months are closed once the current one exists, so
+            // unfilled templates do not pile up as open issues.
+            async function closeSupersededRoadmaps(currentNumber) {
+              const superseded = roadmapIssues.filter(
+                (issue) =>
+                  issue.state === "open" &&
+                  /^roadmap: \d{4}-\d{2}$/.test(issue.title) &&
+                  issue.title < title
+              );
+              for (const issue of superseded) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  body: `Closing: this month has passed. Current roadmap: #${currentNumber}. Carry over anything that is still relevant.`
+                });
+                await github.rest.issues.update({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  state: "closed",
+                  state_reason: "not_planned"
+                });
+                core.info(`Closed superseded roadmap issue #${issue.number}`);
+              }
+            }
+
+            const existing = roadmapIssues.find((issue) => issue.title === title);
             if (existing) {
-              core.info(`Roadmap issue already exists: #${existing.number}`);
+              core.info(`Roadmap issue already exists: #${existing.number} (${existing.state})`);
+              await closeSupersededRoadmaps(existing.number);
               return;
             }
 
@@ -92,10 +124,12 @@ jobs:
               "- [ ] Define target tag and release window"
             ].join("\n");
 
-            await github.rest.issues.create({
+            const created = await github.rest.issues.create({
               owner,
               repo,
               title,
               body: issueBody,
               labels: ["roadmap", "release", "needs-triage"]
             });
+
+            await closeSupersededRoadmaps(created.data.number);

@@ -44,7 +44,10 @@ jobs:
         run: npm --prefix apps/desktop run build
 
   rust-check-tauri:
-    runs-on: macos-14
+    # Track the newest GA macOS image instead of pinning one. GitHub retires
+    # pinned images (macos-14 was retired in late 2026), and a retired label
+    # cancels this required check on every PR, which blocks all merges.
+    runs-on: macos-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7

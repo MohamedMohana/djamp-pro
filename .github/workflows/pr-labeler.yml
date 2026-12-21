@@ -1,7 +1,12 @@
 name: PR Labeler
 
+# GitHub blocks `pull_request_target` on public repositories by default, so
+# this runs on `pull_request` instead. That event only gets a writable token
+# for branches pushed to this repository by a maintainer. Fork and Dependabot
+# PRs get a read-only token, so the job skips them rather than failing.
+# Dependabot PRs get their area labels from .github/dependabot.yml.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
@@ -10,6 +15,9 @@ permissions:
 
 jobs:
   label:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Path-based labels
