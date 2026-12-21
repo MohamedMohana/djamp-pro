@@ -27,7 +27,8 @@ export default function CopyButton({ text, label, onDark }: CopyButtonProps) {
   };
 
   return (
-    <>
+    // Positioned, so that the hidden message stays here instead of making the page longer.
+    <span className="relative inline-flex shrink-0">
       <IconButton
         icon={copied ? Check : Copy}
         label={copied ? t.common.copied : (label ?? t.common.copy)}
@@ -38,6 +39,6 @@ export default function CopyButton({ text, label, onDark }: CopyButtonProps) {
       <span role="status" className="sr-only">
         {copied ? t.common.copied : ''}
       </span>
-    </>
+    </span>
   );
 }
