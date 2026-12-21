@@ -1,5 +1,6 @@
 import type { AppSettings, CommandResult, Project, ProjectEnvironment } from '../types';
 import type { DjampApi } from './api';
+import { createMockLocalServices } from './mockLocalServices';
 
 /*
  * In-memory stand-in for the Tauri bridge, used when the UI runs in a plain
@@ -36,6 +37,16 @@ import type { DjampApi } from './api';
  *   helper-fails       the DJAMP Helper is not installed; installing it fails
  *   no-ca              the root certificate is not trusted; installing it works
  *   ca-fails           the root certificate is not trusted; installing it fails
+ *   no-homebrew        Homebrew is missing, and so are all databases
+ *   db-none            no database is installed yet
+ *   db-old             PostgreSQL 14 is installed, which pgvector does not support
+ *   db-data            the PostgreSQL data needs a version that is not installed
+ *   db-crashed         PostgreSQL ended on its own
+ *   db-port            another program uses the port of MySQL
+ *   db-broken          MySQL is installed, but its program does not run
+ *   db-fails           every start of a database fails
+ *   db-install-fails   every installation of a database fails
+ *   db-disk-full       no database fits on the disk any more
  *
  * Another program always uses port 9000.
  */
@@ -625,6 +636,7 @@ export function createMockApi(): DjampApi {
       return done('accepting connections');
     },
     getDatabaseAdminUrl: async (id) => ({ url: `https://${find(id).domain}/phpmyadmin/` }),
+    ...createMockLocalServices({ is, delay, controller, refuse }),
     getLogs: async (id, source) => {
       await delay(180);
       const project = find(id);

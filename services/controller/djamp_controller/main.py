@@ -1362,7 +1362,7 @@ async def get_logs(project_id: str, source: str) -> str:
     elif source == "proxy":
         path = paths()["proxy_logs"] / "caddy.log"
     elif source == "database":
-        path = service_log_path("postgres")
+        path = service_log_path("mysql" if project.database.type == "mysql" else "postgres")
     else:
         raise HTTPException(status_code=400, detail="Unknown log source")
 

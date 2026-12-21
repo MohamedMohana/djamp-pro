@@ -22,7 +22,7 @@ from djamp_controller.local_services.mysql import MySQLService
 from djamp_controller.local_services.postgres import PostgresService
 from djamp_controller.local_services.redis import RedisService
 from djamp_controller.models import DatabaseConfig, Project, Registry
-from djamp_controller.paths import ensure_dirs, paths
+from djamp_controller.paths import ensure_dirs, paths, service_log_path
 from djamp_controller.registry import load_registry_sync, save_registry_sync
 
 PROJECT_ID = "f14ce00d-3fd8-47ae-b76c-5ab5c4acb522"
@@ -359,6 +359,17 @@ def test_the_buttons_of_a_project_use_the_same_server(homebrew, manager) -> None
     assert call("POST", f"{url}/stop") == (200, {"message": "postgres stopped"})
     assert call("POST", f"{url}/stop") == (200, {"message": "postgres already stopped"})
     assert not is_listening(port)
+
+
+@pytest.mark.parametrize("database_type", ["postgres", "mysql"])
+def test_the_logs_of_a_project_show_its_own_kind_of_database(
+    homebrew, manager, database_type
+) -> None:
+    for service_id in ("postgres", "mysql"):
+        service_log_path(service_id).write_text(f"{service_id} is ready\n")
+    save_project(database_type, 1)
+    answer = call("GET", f"/api/logs/{PROJECT_ID}/database")
+    assert answer == (200, f"{database_type} is ready\n")
 
 
 def test_a_project_learns_why_its_database_did_not_start(homebrew, manager) -> None:

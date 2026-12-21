@@ -58,6 +58,7 @@ interface ProjectViewProps {
   edits: Partial<ProjectDraft> | undefined;
   onEdit: (update: (edits: Partial<ProjectDraft>) => Partial<ProjectDraft>) => void;
   onOpenSettings: (tab: SettingsTab) => void;
+  onOpenDatabases: (id: string) => void;
   onDelete: () => void;
 }
 
@@ -69,6 +70,7 @@ export default function ProjectView({
   edits,
   onEdit,
   onOpenSettings,
+  onOpenDatabases,
   onDelete,
 }: ProjectViewProps) {
   const { t } = useI18n();
@@ -208,6 +210,7 @@ export default function ProjectView({
           project={project}
           condition={condition}
           onOpenSettings={onOpenSettings}
+          onOpenDatabases={onOpenDatabases}
           onEditField={editField}
           onSwitchToUv={project.runtimeMode === 'conda' ? () => switchToUv(true) : undefined}
         />
@@ -220,7 +223,9 @@ export default function ProjectView({
           {tab === 'general' && <GeneralTab key={project.id} {...tabProps} onDelete={onDelete} />}
           {tab === 'domain' && <DomainTab {...tabProps} onOpenSettings={onOpenSettings} />}
           {tab === 'python' && <PythonTab {...tabProps} onSwitchToUv={() => switchToUv(false)} />}
-          {tab === 'database' && <DatabaseTab key={project.id} {...tabProps} />}
+          {tab === 'database' && (
+            <DatabaseTab key={project.id} {...tabProps} onOpenDatabases={onOpenDatabases} />
+          )}
           {tab === 'environment' && <EnvironmentTab project={project} />}
           {tab === 'logs' && <LogsTab project={project} />}
         </TabPanel>

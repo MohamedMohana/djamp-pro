@@ -19,6 +19,12 @@ const listOf = (names: string[], comma: string, and: string) =>
 
 const arabicPlural = new Intl.PluralRules('ar');
 
+/** A size on the disk, given in megabytes. */
+const englishSize = (value: number) =>
+  value < 1_000 ? `${value}\u00A0MB` : `${(value / 1_000).toFixed(1)}\u00A0GB`;
+const arabicSize = (value: number) =>
+  value < 1_000 ? `${value}\u00A0ميغابايت` : `${(value / 1_000).toFixed(1)}\u00A0غيغابايت`;
+
 type EnvironmentSummary = Pick<ProjectEnvironment, 'python' | 'packages' | 'source'>;
 
 /** Puts into words where the controller found out which packages a project needs. */
@@ -132,6 +138,146 @@ const enMessages = {
       unknown: 'Checking…',
       trusted: 'Trusted',
       untrusted: 'Not trusted',
+    },
+  },
+  databases: {
+    title: 'Databases',
+    subtitle:
+      'DJAMP PRO runs them on this Mac for all your projects. Each has its own port and data, apart from any database you already use.',
+    startAll: 'Start All',
+    stopAll: 'Stop All',
+    installed: 'Installed',
+    notInstalled: 'Not installed',
+    loading: 'Loading databases…',
+    loadFailed: 'The databases couldn’t be read',
+    summary: {
+      unknown: 'Checking…',
+      off: 'Off',
+      installing: 'Installing…',
+      starting: 'Starting…',
+      attention: 'Needs attention',
+      on: (count: number) => `${count} on`,
+    },
+    states: {
+      not_installed: 'Not installed',
+      installing: 'Installing…',
+    },
+    kinds: {
+      database: 'Database',
+      cache: 'Cache and queues',
+      vector: 'Vectors for AI',
+      search: 'Full-text search',
+    },
+    about: {
+      postgres:
+        'The usual choice for Django projects. It comes with pgvector, which stores and searches the vectors of AI projects.',
+      mysql: 'The database behind many websites and shared hosts.',
+      redis: 'Keeps data in memory. Django uses it as a cache, and Celery for its task queues.',
+      qdrant:
+        'For AI projects: it finds the texts or images that are closest in meaning. Its dashboard opens in your browser.',
+      chroma: 'A small database for AI projects, such as a chatbot that answers from your own documents.',
+      opensearch:
+        'Searches through large amounts of text, much like Elasticsearch. It uses about 1 GB of memory while it runs.',
+    },
+    version: (version: string) => `Version ${version}`,
+    port: (port: number) => `Port ${port}`,
+    openConsole: 'Open Dashboard',
+    tabsLabel: 'Database settings',
+    tabs: {
+      general: 'General',
+      log: 'Log',
+    },
+    logEmpty: 'Nothing here yet. Log lines appear when it starts.',
+    install: (name: string) => `Install ${iso(name)}`,
+    installSize: (download: number, disk: number) =>
+      `Homebrew downloads about ${englishSize(download)}. Installed, it takes about ${englishSize(disk)} on this Mac.`,
+    installOwnRecipe: (name: string) =>
+      `Homebrew doesn’t know ${iso(name)} by itself. DJAMP PRO adds a small recipe to your Homebrew, which gets ${iso(name)} from its official page on GitHub and checks the file.`,
+    installCommand: 'This command does the same in Terminal:',
+    steps: {
+      waiting: 'Waiting for the other installation…',
+      preparing: 'Getting ready…',
+      downloading: 'Downloading…',
+      installing: 'Installing…',
+      cancelling: 'Cancelling…',
+    },
+    downloaded: (done: number, total: number) => `${done} of about ${englishSize(total)}`,
+    installOutput: 'What Homebrew says',
+    installOutputEmpty: 'Nothing here yet.',
+    homebrewTitle: 'Homebrew isn’t installed',
+    homebrewText:
+      'DJAMP PRO installs databases with Homebrew, which many developers use to install programs on the Mac. Get it first, then come back here.',
+    getHomebrew: 'Get Homebrew',
+    connectTitle: 'Connect',
+    address: 'Address',
+    host: 'Host',
+    portLabel: 'Port',
+    user: 'User',
+    password: 'Password',
+    noPassword: 'None. Only programs on this Mac can connect.',
+    database: 'Database',
+    pythonTitle: 'In Python',
+    startOnLaunch: 'Start with DJAMP PRO',
+    startOnLaunchHint: 'It starts by itself whenever you open the app. Quitting the app stops all databases.',
+    versionLabel: 'Version',
+    versionWith: (version: string, extras: string) => `${version} with ${extras}`,
+    versionGone: (version: string) => `${version} (no longer installed)`,
+    versionHint: 'Each version has its own databases.',
+    versionLocked: (name: string) => `Each version has its own databases. Stop ${iso(name)} to choose another one.`,
+    dataFolder: 'Data folder',
+    dataFolderHint: 'It is created at the first start.',
+    openFolderFailed: 'The data folder didn’t open',
+    extras: 'Extras',
+    extrasList: (names: string[]) => names.join(', '),
+    features: {
+      pgvector: 'pgvector',
+      search: 'Search',
+      json: 'JSON',
+      timeseries: 'Time series',
+      bloom: 'Bloom filters',
+      knn: 'Vector search',
+    },
+    noPgvector: 'This version has no pgvector, which AI projects use to store vectors.',
+    pgvectorElsewhere: (version: string) => `Version ${version} has it.`,
+    postgresWithPgvector: (version: string) => `PostgreSQL ${version} with pgvector`,
+    addedNextTo: 'It is added next to your version, which keeps its databases.',
+    noKnn: 'Homebrew’s OpenSearch has no vector search. For vectors, use PostgreSQL, Redis, Qdrant or Chroma.',
+    viewLog: 'View Log',
+    seeWhy: 'Open Databases to see why.',
+    installedToast: (name: string) => `${iso(name)} is installed`,
+    chooseVersion: (version: string) => `Choose version ${version} to use it. It starts without databases.`,
+    requestFailed: 'That didn’t work',
+    problems: {
+      somebody: 'Another program',
+      process: (name: string, pid: number) => `${name} (process ${pid})`,
+      portText: (name: string, port: number, owner: string) =>
+        `${iso(owner)} already uses port ${port}, so ${iso(name)} can’t start. Quit that program, then try again.`,
+      brokenTitle: (name: string) => `${iso(name)} is installed, but it doesn’t run`,
+      brokenText: 'The details say why.',
+      brokenRepair: 'Installing it again usually helps. Run this command in Terminal, then try again:',
+      dataVersionTitle: (name: string) => `${iso(name)} is no longer installed`,
+      dataVersionText: (name: string) =>
+        `Your databases were created with ${iso(name)}. Install that version again to use them.`,
+      dataVersionOther: 'Or choose another version below. It starts without databases, and the old ones stay where they are.',
+      dataUnknownTitle: (name: string) => `The data of ${iso(name)} can’t be opened`,
+      dataUnknownText: 'The data folder doesn’t say which version created it, so DJAMP PRO leaves it as it is.',
+      folderTitle: 'The data folder isn’t empty',
+      folderText: (name: string) =>
+        `It holds files that don’t belong to ${iso(name)}. Move them somewhere else, then try again.`,
+      createTitle: (name: string) => `${iso(name)} couldn’t create its data folder`,
+      startText: 'It ended while it was starting. The details say why.',
+      slowStartTitle: (name: string) => `${iso(name)} needs longer than usual`,
+      slowStartText: 'It is still starting. After a crash it checks its data first, which can take minutes.',
+      stoppedTitle: (name: string) => `${iso(name)} stopped unexpectedly`,
+      stoppedText: 'The details show the last lines of its log.',
+      slowStopTitle: (name: string) => `${iso(name)} is still shutting down`,
+      slowStopText: 'It may need a while to save its data. The log shows what it is doing.',
+      diskTitle: 'There isn’t enough space on this Mac',
+      diskText: (name: string, needed: number, free: number) =>
+        `${iso(name)} needs about ${englishSize(needed)}, but only ${englishSize(free)} are free. Free up some space, then try again.`,
+      installTitle: (name: string) => `${iso(name)} wasn’t installed`,
+      installText: 'Homebrew stopped with an error. The details say why.',
+      otherTitle: (name: string) => `Something went wrong with ${iso(name)}`,
     },
   },
   startup: {
@@ -327,7 +473,7 @@ const enMessages = {
     jump: 'Jump to Latest',
     empty: 'Nothing here yet. Log lines appear when the project starts.',
     emptyProxy: 'Nothing here yet. Log lines appear when the web proxy handles a request.',
-    emptyDatabase: 'Nothing here yet. DJAMP PRO keeps this log for the PostgreSQL service it runs.',
+    emptyDatabase: 'Nothing here yet. Log lines appear when the project’s database starts.',
     failed: 'The log couldn’t be read.',
   },
   form: {
@@ -362,7 +508,7 @@ const enMessages = {
       conda: 'DJAMP PRO couldn’t use the Conda environment of this project. Check that Conda is installed and that the environment exists.',
       interpreter: 'DJAMP PRO couldn’t use the Python interpreter chosen for this project. Check that it still exists, or choose another.',
       managePy: 'The project folder no longer contains manage.py. If you moved the project, delete it here and add it again from its new folder.',
-      postgres: 'This project needs PostgreSQL from Homebrew, but it isn’t installed on this Mac. Install it, then try again.',
+      postgres: 'This project needs PostgreSQL, which isn’t installed yet. You can install it under Databases.',
       postgresFailed: 'This project needs PostgreSQL, but DJAMP PRO couldn’t start it. The details say why.',
       appModule: 'The app module isn’t written correctly. It should look like main:app.',
       package: (name: string) => `The Python package ${iso(name)} is missing. Add it to the project’s requirements, then try again.`,
@@ -374,6 +520,7 @@ const enMessages = {
     },
     switchInstead: 'Or switch to uv, and DJAMP PRO installs what the project needs.',
     installUv: 'How to Install uv',
+    openDatabases: 'Open Databases',
     changeModule: 'Change App Module',
     changePython: 'Change Python',
     changeDomain: 'Change Domain',
@@ -430,7 +577,7 @@ const enMessages = {
     databaseTitle: 'Database',
     databases: {
       postgres: 'DJAMP PRO runs it for you.',
-      mysql: 'A server you run on port 33069.',
+      mysql: 'DJAMP PRO runs it. You start it under Databases.',
       none: 'SQLite, or a database you run yourself.',
     },
     databaseNote:
@@ -693,6 +840,154 @@ const arMessages: Messages = {
       untrusted: 'غير موثوقة',
     },
   },
+  databases: {
+    title: 'قواعد البيانات',
+    subtitle:
+      'يشغّلها DJAMP PRO على جهازك لجميع مشاريعك. لكل منها منفذ وبيانات خاصة بها، منفصلة عن أي قاعدة بيانات تستخدمها الآن.',
+    startAll: 'تشغيل الكل',
+    stopAll: 'إيقاف الكل',
+    installed: 'المثبتة',
+    notInstalled: 'غير المثبتة',
+    loading: 'جارٍ تحميل قواعد البيانات…',
+    loadFailed: 'تعذّرت قراءة قواعد البيانات',
+    summary: {
+      unknown: 'جارٍ التحقق…',
+      off: 'متوقفة',
+      installing: 'جارٍ التثبيت…',
+      starting: 'جارٍ التشغيل…',
+      attention: 'تحتاج إلى مراجعة',
+      on: (count: number) => {
+        switch (arabicPlural.select(count)) {
+          case 'one':
+            return 'واحدة تعمل';
+          case 'two':
+            return 'اثنتان تعملان';
+          default:
+            return `${count}\u00A0تعمل`;
+        }
+      },
+    },
+    states: {
+      not_installed: 'غير مثبت',
+      installing: 'جارٍ التثبيت…',
+    },
+    kinds: {
+      database: 'قاعدة بيانات',
+      cache: 'ذاكرة مؤقتة وطوابير مهام',
+      vector: 'متجهات للذكاء الاصطناعي',
+      search: 'بحث في النصوص',
+    },
+    about: {
+      postgres:
+        'الخيار المعتاد لمشاريع Django. يأتي معه pgvector الذي يخزّن متجهات مشاريع الذكاء الاصطناعي ويبحث فيها.',
+      mysql: 'قاعدة البيانات التي تعتمد عليها مواقع كثيرة واستضافات مشتركة.',
+      redis: 'يحفظ البيانات في الذاكرة. يستخدمه Django كذاكرة مؤقتة، ويستخدمه Celery لطوابير المهام.',
+      qdrant:
+        'لمشاريع الذكاء الاصطناعي: يعثر على النصوص أو الصور الأقرب في المعنى. تُفتح لوحة التحكم الخاصة به في متصفحك.',
+      chroma: 'قاعدة بيانات صغيرة لمشاريع الذكاء الاصطناعي، مثل روبوت محادثة يجيب من مستنداتك.',
+      opensearch: `يبحث في كميات كبيرة من النصوص، وهو قريب من Elasticsearch. يستخدم نحو 1\u00A0غيغابايت من الذاكرة أثناء عمله.`,
+    },
+    version: (version: string) => `الإصدار ${ltr(version)}`,
+    port: (port: number) => `المنفذ ${port}`,
+    openConsole: 'فتح لوحة التحكم',
+    tabsLabel: 'إعدادات قاعدة البيانات',
+    tabs: {
+      general: 'عام',
+      log: 'السجل',
+    },
+    logEmpty: 'لا يوجد شيء هنا بعد. تظهر الأسطر عند التشغيل.',
+    install: (name: string) => `تثبيت ${iso(name)}`,
+    installSize: (download: number, disk: number) =>
+      `حجم التنزيل بواسطة Homebrew نحو ${arabicSize(download)}، ويحتاج بعد التثبيت إلى نحو ${arabicSize(disk)} على جهازك.`,
+    installOwnRecipe: (name: string) =>
+      `لا يعرف Homebrew برنامج ${iso(name)} من تلقاء نفسه. يضيف DJAMP PRO إلى Homebrew على جهازك وصفة صغيرة تنزّل ${iso(name)} من صفحته الرسمية على GitHub وتتحقق من الملف.`,
+    installCommand: 'هذا الأمر يفعل الشيء نفسه في الطرفية:',
+    steps: {
+      waiting: 'بانتظار انتهاء التثبيت الآخر…',
+      preparing: 'جارٍ التحضير…',
+      downloading: 'جارٍ التنزيل…',
+      installing: 'جارٍ التثبيت…',
+      cancelling: 'جارٍ الإلغاء…',
+    },
+    downloaded: (done: number, total: number) => `${done} من نحو ${arabicSize(total)}`,
+    installOutput: 'ما يعرضه Homebrew',
+    installOutputEmpty: 'لا يوجد شيء هنا بعد.',
+    homebrewTitle: 'Homebrew غير مثبت',
+    homebrewText:
+      'يثبّت DJAMP PRO قواعد البيانات بواسطة Homebrew، وهو أداة يستخدمها كثير من المطورين لتثبيت البرامج على أجهزة Mac. ثبّته أولًا ثم عد إلى هنا.',
+    getHomebrew: 'الحصول على Homebrew',
+    connectTitle: 'الاتصال',
+    address: 'العنوان',
+    host: 'المضيف',
+    portLabel: 'المنفذ',
+    user: 'المستخدم',
+    password: 'كلمة المرور',
+    noPassword: 'بدون. لا يمكن الاتصال إلا من البرامج التي تعمل على هذا الجهاز.',
+    database: 'قاعدة البيانات',
+    pythonTitle: 'في Python',
+    startOnLaunch: 'التشغيل مع DJAMP PRO',
+    startOnLaunchHint: 'تعمل تلقائيًا كلما فتحت التطبيق. وعند إغلاقه تتوقف جميع قواعد البيانات.',
+    versionLabel: 'الإصدار',
+    versionWith: (version: string, extras: string) => `${ltr(version)} مع ${ltr(extras)}`,
+    versionGone: (version: string) => `${ltr(version)} (لم يعد مثبتًا)`,
+    versionHint: 'لكل إصدار قواعد بيانات خاصة به.',
+    versionLocked: (name: string) => `لكل إصدار قواعد بيانات خاصة به. أوقف ${iso(name)} لتختار إصدارًا آخر.`,
+    dataFolder: 'مجلد البيانات',
+    dataFolderHint: 'يُنشأ عند التشغيل الأول.',
+    openFolderFailed: 'تعذّر فتح مجلد البيانات',
+    extras: 'إضافات',
+    extrasList: (names: string[]) => names.map(iso).join('، '),
+    features: {
+      pgvector: 'pgvector',
+      search: 'البحث',
+      json: 'JSON',
+      timeseries: 'السلاسل الزمنية',
+      bloom: 'مرشحات Bloom',
+      knn: 'البحث بالمتجهات',
+    },
+    noPgvector: 'لا يتضمن هذا الإصدار pgvector الذي تخزّن به مشاريع الذكاء الاصطناعي متجهاتها.',
+    pgvectorElsewhere: (version: string) => `يتوفر في الإصدار ${ltr(version)}.`,
+    postgresWithPgvector: (version: string) => ltr(`PostgreSQL ${version} + pgvector`),
+    addedNextTo: 'يُضاف إلى جانب إصدارك الحالي، وتبقى قواعد بياناتك فيه كما هي.',
+    noKnn: 'لا تتضمن نسخة Homebrew من OpenSearch البحث بالمتجهات. استخدم للمتجهات PostgreSQL أو Redis أو Qdrant أو Chroma.',
+    viewLog: 'عرض السجل',
+    seeWhy: 'افتح (قواعد البيانات) لمعرفة السبب.',
+    installedToast: (name: string) => `تم تثبيت ${iso(name)}`,
+    chooseVersion: (version: string) => `اختر الإصدار ${ltr(version)} لتستخدمه. يبدأ دون قواعد بيانات.`,
+    requestFailed: 'تعذّر تنفيذ ذلك',
+    problems: {
+      somebody: 'برنامج آخر',
+      process: (name: string, pid: number) => ltr(`${name} (${pid})`),
+      portText: (name: string, port: number, owner: string) =>
+        `المنفذ ${port} مستخدم الآن، ويستخدمه ${iso(owner)}، لذلك لا يمكن تشغيل ${iso(name)}. أغلق ذلك البرنامج ثم حاول مرة أخرى.`,
+      brokenTitle: (name: string) => `${iso(name)} مثبت، لكنه لا يعمل`,
+      brokenText: 'توضّح التفاصيل السبب.',
+      brokenRepair: 'تفيد إعادة تثبيته عادةً. نفّذ هذا الأمر في الطرفية ثم حاول مرة أخرى:',
+      dataVersionTitle: (name: string) => `لم يعد ${iso(name)} مثبتًا`,
+      dataVersionText: (name: string) =>
+        `أُنشئت قواعد بياناتك باستخدام ${iso(name)}. ثبّت هذا الإصدار مرة أخرى لتستخدمها.`,
+      dataVersionOther: 'أو اختر إصدارًا آخر أدناه. يبدأ دون قواعد بيانات، وتبقى القديمة في مكانها.',
+      dataUnknownTitle: (name: string) => `تعذّر فتح بيانات ${iso(name)}`,
+      dataUnknownText: 'لا يوضّح مجلد البيانات أي إصدار أنشأه، لذلك يتركه DJAMP PRO كما هو.',
+      folderTitle: 'مجلد البيانات ليس فارغًا',
+      folderText: (name: string) =>
+        `يحتوي على ملفات لا تخص ${iso(name)}. انقلها إلى مكان آخر ثم حاول مرة أخرى.`,
+      createTitle: (name: string) => `تعذّر على ${iso(name)} إنشاء مجلد بياناته`,
+      startText: 'توقف أثناء التشغيل. توضّح التفاصيل السبب.',
+      slowStartTitle: (name: string) => `يحتاج ${iso(name)} إلى وقت أطول من المعتاد`,
+      slowStartText: 'ما زال التشغيل جاريًا. بعد أي توقف مفاجئ يفحص بياناته أولًا، وقد يستغرق ذلك دقائق.',
+      stoppedTitle: (name: string) => `توقف ${iso(name)} فجأة`,
+      stoppedText: 'تعرض التفاصيل آخر أسطر السجل.',
+      slowStopTitle: (name: string) => `ما زال إيقاف ${iso(name)} جاريًا`,
+      slowStopText: 'قد يحتاج إلى بعض الوقت لحفظ بياناته. يعرض السجل ما يفعله الآن.',
+      diskTitle: 'لا توجد مساحة كافية على جهازك',
+      diskText: (name: string, needed: number, free: number) =>
+        `يحتاج ${iso(name)} إلى نحو ${arabicSize(needed)}، والمتاح ${arabicSize(free)} فقط. وفّر مساحة ثم حاول مرة أخرى.`,
+      installTitle: (name: string) => `تعذّر تثبيت ${iso(name)}`,
+      installText: 'توقف Homebrew بسبب خطأ. توضّح التفاصيل السبب.',
+      otherTitle: (name: string) => `حدثت مشكلة في ${iso(name)}`,
+    },
+  },
   startup: {
     title: 'جارٍ تشغيل DJAMP PRO…',
     normal: 'نجهّز خدمته التي تعمل في الخلفية. يستغرق هذا بضع ثوانٍ عادةً.',
@@ -886,7 +1181,7 @@ const arMessages: Messages = {
     jump: 'الانتقال إلى الأحدث',
     empty: 'لا يوجد شيء هنا بعد. تظهر الأسطر عند تشغيل المشروع.',
     emptyProxy: 'لا يوجد شيء هنا بعد. تظهر الأسطر عندما يعالج الوكيل طلبًا.',
-    emptyDatabase: 'لا يوجد شيء هنا بعد. يحتفظ DJAMP PRO بهذا السجل لخدمة PostgreSQL التي يشغّلها.',
+    emptyDatabase: 'لا يوجد شيء هنا بعد. تظهر الأسطر عند تشغيل قاعدة بيانات المشروع.',
     failed: 'تعذّرت قراءة السجل.',
   },
   form: {
@@ -921,7 +1216,7 @@ const arMessages: Messages = {
       conda: 'تعذّر على DJAMP PRO استخدام بيئة Conda الخاصة بالمشروع. تأكد من تثبيت Conda ومن وجود البيئة.',
       interpreter: 'تعذّر على DJAMP PRO استخدام مفسر Python المحدد لهذا المشروع. تأكد من أنه ما زال موجودًا، أو اختر غيره.',
       managePy: 'لم يعد مجلد المشروع يحتوي على manage.py. إذا نقلت المشروع، فاحذفه هنا وأضفه مرة أخرى من مجلده الجديد.',
-      postgres: 'يحتاج هذا المشروع إلى PostgreSQL من Homebrew، لكنه غير مثبت على جهازك. ثبّته ثم حاول مرة أخرى.',
+      postgres: 'يحتاج هذا المشروع إلى PostgreSQL، وهو غير مثبت بعد. يمكنك تثبيته من (قواعد البيانات).',
       postgresFailed: 'يحتاج هذا المشروع إلى PostgreSQL، لكن تعذّر على DJAMP PRO تشغيله. توضّح التفاصيل السبب.',
       appModule: 'وحدة التطبيق غير مكتوبة بشكل صحيح. يجب أن تكون مثل main:app.',
       package: (name: string) => `حزمة Python المسماة ${iso(name)} مفقودة. أضفها إلى متطلبات المشروع ثم حاول مرة أخرى.`,
@@ -933,6 +1228,7 @@ const arMessages: Messages = {
     },
     switchInstead: 'أو انتقل إلى uv ليثبّت DJAMP PRO ما يحتاجه المشروع.',
     installUv: 'طريقة تثبيت uv',
+    openDatabases: 'فتح قواعد البيانات',
     changeModule: 'تغيير وحدة التطبيق',
     changePython: 'تغيير Python',
     changeDomain: 'تغيير النطاق',
@@ -989,7 +1285,7 @@ const arMessages: Messages = {
     databaseTitle: 'قاعدة البيانات',
     databases: {
       postgres: 'يشغّلها DJAMP PRO نيابة عنك.',
-      mysql: 'خادم تشغّله على المنفذ 33069.',
+      mysql: 'يشغّلها DJAMP PRO، وتبدأ تشغيلها من (قواعد البيانات).',
       none: 'SQLite، أو قاعدة بيانات تشغّلها بنفسك.',
     },
     databaseNote: `يقرأ DJAMP PRO الاسم والمستخدم وكلمة المرور من ملف ${ltr('.env')} الخاص بالمشروع، ويضيف إليه كتلة مميزة توجّه DB_HOST وDB_PORT إلى هذا الجهاز.`,

@@ -599,6 +599,36 @@ input[type='number'].field::-webkit-outer-spin-button {
   background: var(--bad-tint);
 }
 
+.progress {
+  overflow: hidden;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--fill-strong);
+}
+
+.progress > div {
+  width: 30%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 400ms ease;
+}
+
+/* It is working, but nobody knows for how long. */
+.progress-unknown > div {
+  animation: progress-unknown 1.4s ease-in-out infinite;
+}
+
+@keyframes progress-unknown {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(335%);
+  }
+}
+
 /* ---------- Dialogs ---------- */
 
 .dialog {
