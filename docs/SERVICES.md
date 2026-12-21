@@ -1,6 +1,6 @@
 # Local services
 
-DJAMP PRO can run the databases your projects need: **PostgreSQL**, **MySQL**, and **Redis**, and for AI projects **Qdrant** and **Chroma**. It works like the server list in MAMP PRO. Each service has its own port, data folder, and log, so it runs next to a database you already use and never touches it.
+DJAMP PRO can run the databases your projects need: **PostgreSQL**, **MySQL**, and **Redis**, and for search and AI projects **OpenSearch**, **Qdrant**, and **Chroma**. It works like the server list in MAMP PRO. Each service has its own port, data folder, and log, so it runs next to a database you already use and never touches it.
 
 PostgreSQL starts together with the first project that uses it. There is no screen for starting the others by hand yet.
 
@@ -8,17 +8,22 @@ PostgreSQL starts together with the first project that uses it. There is no scre
 
 DJAMP PRO does not bundle databases and does not download them on its own. It runs what [Homebrew](https://brew.sh) installed:
 
-| Service | Install it with | Port |
-|---|---|---|
-| PostgreSQL, with pgvector for AI projects | `brew install postgresql@18 pgvector` | 54329 |
-| MySQL | `brew install mysql@8.4` | 33069 |
-| Redis | `brew install redis` | 6389 |
-| Qdrant | a recipe from DJAMP PRO, see [below](#qdrant-and-chroma) | 6343, and 6344 for gRPC |
-| Chroma | a recipe from DJAMP PRO, see [below](#qdrant-and-chroma) | 18000 |
+| Service | Install it with | Port | Space on disk |
+|---|---|---|---|
+| PostgreSQL, with pgvector for AI projects | `brew install postgresql@18 pgvector` | 54329 | 250 MB |
+| MySQL | `brew install mysql@8.4` | 33069 | 460 MB |
+| Redis | `brew install redis` | 6389 | 60 MB |
+| Qdrant | a recipe from DJAMP PRO, see [below](#qdrant-and-chroma) | 6343, and 6344 for gRPC | 120 MB |
+| Chroma | a recipe from DJAMP PRO, see [below](#qdrant-and-chroma) | 18000 | 60 MB |
+| OpenSearch | `brew install opensearch` | 9210, and 9310 for internal use | 840 MB |
+
+The space is for a Mac that has nothing of it yet, and includes what a service depends on, such as Java for OpenSearch. DJAMP PRO refuses to install a service that does not fit on the disk. Homebrew normally keeps every file it downloaded for months; when DJAMP PRO installs something, the downloads are deleted right after it.
 
 If you already have one of them from Homebrew, in any version, there is nothing to install. You do not need `brew services` or `brew link`: DJAMP PRO starts its own server from the same programs, on its own port and with its own data.
 
 Homebrew builds pgvector for its newest PostgreSQL versions only. With an older version everything else works, but `CREATE EXTENSION vector` does not.
+
+Homebrew builds OpenSearch without plugins, so it does full-text search but no vector search. For vectors, use pgvector, Redis, Qdrant, or Chroma. Plugins that you add with `opensearch-plugin` work in DJAMP PRO too.
 
 ### Qdrant and Chroma
 
@@ -35,7 +40,10 @@ The version is fixed in the recipe, so `brew upgrade` does not change it. When a
 
 Postgres.app, the installers from mysql.com, MariaDB, and the databases inside MAMP.
 
-Weaviate is not offered, because it opens its internal ports to your whole network and has no setting that prevents it.
+Two well-known AI databases are not offered:
+
+- **Weaviate** opens its internal ports to your whole network and has no setting that prevents it.
+- **Milvus** needs Docker. For development there is Milvus Lite, which needs no service at all: add `pymilvus[milvus-lite]` to your project and open a file with `MilvusClient("./milvus.db")`. Only one process can have the file open at a time.
 
 ## How to connect
 
@@ -48,6 +56,7 @@ All of them listen on `127.0.0.1` only, so nothing outside your Mac can reach th
 | Redis | none | none | `redis://127.0.0.1:6389/0` |
 | Qdrant | none | none | `http://127.0.0.1:6343`, dashboard at `http://127.0.0.1:6343/dashboard` |
 | Chroma | none | none | `http://127.0.0.1:18000` |
+| OpenSearch | none | none | `http://127.0.0.1:9210` |
 
 Because there is no password, every program on your Mac can connect. That is fine for development data, but do not keep anything confidential in them. Qdrant and Chroma can be opened in a browser, but neither lets other websites read its data (CORS is off).
 
@@ -71,7 +80,7 @@ A project that uses PostgreSQL gets its own user and database from its `.env`; s
 
 Everything is in DJAMP PRO's data folder, `~/Library/Application Support/DJAMP PRO/`:
 
-- `services/postgres`, `services/mysql`, `services/redis`, `services/qdrant`, `services/chroma`: the databases
+- `services/postgres`, `services/mysql`, `services/redis`, `services/qdrant`, `services/chroma`, `services/opensearch`: the databases
 - `logs/database/`: one log per service. A log that reaches 10 MB is renamed to `<service>.log.1`, and a new one begins.
 
 DJAMP PRO never deletes a data folder. To make a backup, quit DJAMP PRO and copy the folder.
@@ -90,6 +99,7 @@ DJAMP PRO opens a PostgreSQL or MySQL data folder only with the version that cre
 - MySQL runs without a binary log and with a smaller redo log. An empty data folder takes about 120 MB instead of 190 MB. Your own `my.cnf` is not read.
 - Redis loads the search, JSON, time series, and Bloom filter modules that Homebrew installs with it. Its `redis.conf` is written again at every start, so changes to it are lost.
 - Qdrant sends no usage statistics, and does not answer requests from other websites. Its `config.yaml` is written again at every start.
+- OpenSearch uses up to 1 GB of memory. By default it stops accepting data when the disk is 95% full, which on a laptop is common; here it does so when less than 500 MB are free. Its settings are in `services/opensearch/config` and are written again at every start.
 
 ## When something goes wrong
 

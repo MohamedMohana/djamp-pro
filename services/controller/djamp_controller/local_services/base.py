@@ -15,7 +15,7 @@ import re
 import signal
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
+from typing import Any, Dict, FrozenSet, List, NamedTuple, Optional, Sequence, Tuple
 
 HOST = "127.0.0.1"
 
@@ -54,6 +54,13 @@ class Installation:
     formula: str = ""
     # Why the program does not run. Empty when it does.
     broken: str = ""
+
+
+class Size(NamedTuple):
+    """Megabytes on a Mac that has nothing of it yet, with everything it depends on."""
+
+    download: int
+    disk: int
 
 
 def version_key(version: str) -> Tuple[int, ...]:
@@ -107,10 +114,14 @@ class LocalService:
     program: str
     # Names the service can have below Homebrew's `opt` directory (glob patterns).
     kegs: Tuple[str, ...]
-    # What the Install button asks Homebrew for.
+    # What the Install button asks Homebrew for, and roughly how much space that takes.
     formulas: Tuple[str, ...]
+    size: Size
     # Our own Homebrew recipe, for a service that Homebrew does not have.
     recipe: str = ""
+    # Read the version from the name of Homebrew's folder, because the program needs
+    # seconds to print it.
+    version_from_folder: bool = False
     # Ports the server opens besides its main one.
     other_ports: Tuple[int, ...] = ()
     stop_signal: signal.Signals = signal.SIGTERM
@@ -142,6 +153,10 @@ class LocalService:
 
     def prepare(self, installation: Installation, folder: Path) -> None:
         """Write the files the server reads at start. Called before every start."""
+
+    def environment(self, folder: Path) -> Dict[str, str]:
+        """Variables the server needs besides the usual ones."""
+        return {}
 
     def command(self, installation: Installation, folder: Path, runtime_dir: Path) -> List[str]:
         raise NotImplementedError

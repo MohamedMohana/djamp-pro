@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .base import HOST, Installation, LocalService, web_page_answers
+from .base import HOST, Installation, LocalService, Size, web_page_answers
 from .homebrew import OWN_TAP
 
 _RECIPE = """\
@@ -56,6 +56,7 @@ class QdrantService(LocalService):
     kegs = ("qdrant",)
     formulas = (f"{OWN_TAP}/qdrant",)
     recipe = _RECIPE
+    size = Size(download=40, disk=120)
     # It waits up to 30 seconds for clients that are still connected.
     stop_timeout = 40.0
 
