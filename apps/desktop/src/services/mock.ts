@@ -42,6 +42,7 @@ import { createMockLocalServices } from './mockLocalServices';
  *   db-old             PostgreSQL 14 is installed, which pgvector does not support
  *   db-data            the PostgreSQL data needs a version that is not installed
  *   db-crashed         PostgreSQL ended on its own
+ *   db-slow            PostgreSQL needs longer than usual to start
  *   db-port            another program uses the port of MySQL
  *   db-broken          MySQL is installed, but its program does not run
  *   db-fails           every start of a database fails

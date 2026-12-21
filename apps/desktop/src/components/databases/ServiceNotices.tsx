@@ -27,10 +27,13 @@ interface Explanation {
   /** Its own next steps, next to "Try Again". */
   actions?: ReactNode;
   retry?: boolean;
+  /** The technical part, when it is not the one that came along. */
+  details?: string;
 }
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 const number = (value: unknown) => (typeof value === 'number' ? value : 0);
+const detail = (params: LocalServiceProblem['params']) => text(params.detail);
 
 /** What needs attention about a service, each with its next step. */
 export default function ServiceNotices({ service, homebrew, onViewLog }: ServiceNoticesProps) {
@@ -51,7 +54,7 @@ export default function ServiceNotices({ service, homebrew, onViewLog }: Service
       </Button>
     );
 
-  const explain = ({ code, params }: LocalServiceProblem): Explanation => {
+  const explain = ({ code, message, params }: LocalServiceProblem): Explanation => {
     switch (code) {
       case 'port_in_use': {
         const port = number(params.port);
@@ -113,19 +116,22 @@ export default function ServiceNotices({ service, homebrew, onViewLog }: Service
       case 'stop_timeout':
         return { title: words.slowStopTitle(name), text: words.slowStopText, actions: viewLog, waiting: true };
       default:
-        return { title: words.otherTitle(name), actions: viewLog, retry: true };
+        // The controller's English sentence is better than none.
+        return { title: words.otherTitle(name), actions: viewLog, retry: true, details: detail(params) || message };
     }
   };
-
-  /** The technical part. The English sentence helps only where the window has none of its own. */
-  const detailsOf = ({ code, message, params }: LocalServiceProblem) =>
-    text(params.detail) || (code === 'failed' || code === 'closing' ? message : '');
 
   const notices: ReactNode[] = [];
 
   if (service.problem) {
-    const { title, text: explanation, waiting, actions, retry } = explain(service.problem);
-    const details = detailsOf(service.problem);
+    const {
+      title,
+      text: explanation,
+      waiting,
+      actions,
+      retry,
+      details = detail(service.problem.params),
+    } = explain(service.problem);
     notices.push(
       <Notice
         key="problem"
@@ -145,7 +151,7 @@ export default function ServiceNotices({ service, homebrew, onViewLog }: Service
         }
       >
         {explanation}
-        {details && <ErrorDetails text={details} open />}
+        <ErrorDetails text={details} open />
       </Notice>,
     );
   }
@@ -166,7 +172,7 @@ export default function ServiceNotices({ service, homebrew, onViewLog }: Service
       </Notice>,
     );
   } else if (install.problem && !install.running) {
-    const { code, params } = install.problem;
+    const { code, message, params } = install.problem;
     const part = missingPart(service, t.databases);
     const full = code === 'disk_full';
     notices.push(
@@ -183,8 +189,14 @@ export default function ServiceNotices({ service, homebrew, onViewLog }: Service
           )
         }
       >
-        {full ? words.diskText(part, number(params.needed), number(params.free)) : words.installText}
-        <ErrorDetails text={text(params.detail)} open />
+        {full ? (
+          words.diskText(part, number(params.needed), number(params.free))
+        ) : (
+          <>
+            {words.installText}
+            <ErrorDetails text={detail(params) || message} open />
+          </>
+        )}
       </Notice>,
     );
   }

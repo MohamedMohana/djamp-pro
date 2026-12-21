@@ -2,13 +2,20 @@
 
 DJAMP PRO can run the databases your projects need: **PostgreSQL**, **MySQL**, and **Redis**, and for search and AI projects **OpenSearch**, **Qdrant**, and **Chroma**. It works like the server list in MAMP PRO. Each service has its own port, data folder, and log, so it runs next to a database you already use and never touches it.
 
-PostgreSQL starts together with the first project that uses it. There is no screen for starting the others by hand yet.
+Click **Databases** in the sidebar to see all of them, with their state, version, port, data folder, and log. That is also where you:
+
+- start and stop each one, or all at once;
+- copy the address, or a few lines of Python that connect;
+- turn on **Start with DJAMP PRO** for the ones you need every day;
+- install a missing one.
+
+PostgreSQL also starts together with the first project that uses it. The others do not, so start them yourself or turn on **Start with DJAMP PRO**. Quitting the app stops them all.
 
 ## Where the programs come from
 
-DJAMP PRO does not bundle databases and does not download them on its own. It runs what [Homebrew](https://brew.sh) installed:
+DJAMP PRO does not bundle databases. It runs what [Homebrew](https://brew.sh) installed, and the **Install** button of a missing one runs `brew install` for you. Nothing is downloaded before you press it.
 
-| Service | Install it with | Port | Space on disk |
+| Service | What Install runs | Port | Space on disk |
 |---|---|---|---|
 | PostgreSQL, with pgvector for AI projects | `brew install postgresql@18 pgvector` | 54329 | 250 MB |
 | MySQL | `brew install mysql@8.4` | 33069 | 460 MB |
@@ -21,13 +28,13 @@ The space is for a Mac that has nothing of it yet, and includes what a service d
 
 If you already have one of them from Homebrew, in any version, there is nothing to install. You do not need `brew services` or `brew link`: DJAMP PRO starts its own server from the same programs, on its own port and with its own data.
 
-Homebrew builds pgvector for its newest PostgreSQL versions only. With an older version everything else works, but `CREATE EXTENSION vector` does not.
+Homebrew builds pgvector for its newest PostgreSQL versions only. With an older version everything else works, but `CREATE EXTENSION vector` does not. The page of PostgreSQL then offers to install PostgreSQL 18 with pgvector next to your version, see [Versions](#versions).
 
 Homebrew builds OpenSearch without plugins, so it does full-text search but no vector search. For vectors, use pgvector, Redis, Qdrant, or Chroma. Plugins that you add with `opensearch-plugin` work in DJAMP PRO too.
 
 ### Qdrant and Chroma
 
-Homebrew itself does not have these two. (`brew install chroma` installs a different program, which colors source code.) DJAMP PRO brings a small Homebrew recipe for each. When you install one of them from DJAMP PRO, it:
+Homebrew itself does not have these two. (`brew install chroma` installs a different program, which colors source code.) DJAMP PRO brings a small Homebrew recipe for each. Their **Install** button:
 
 1. puts the recipe into your Homebrew, in a collection called `mohamedmohana/djamp`;
 2. runs `brew install mohamedmohana/djamp/qdrant` or `brew install mohamedmohana/djamp/chromadb`.
@@ -90,7 +97,7 @@ DJAMP PRO never deletes a data folder. To make a backup, quit DJAMP PRO and copy
 DJAMP PRO opens a PostgreSQL or MySQL data folder only with the version that created it, such as PostgreSQL 14 or MySQL 8.4. Updates within that version, such as 14.23 to 14.24, are fine. So:
 
 - The version that created your data stays in use, even after you install a newer one.
-- A second version gets a folder of its own, such as `services/postgres-18`, and starts empty.
+- A second version gets a folder of its own, such as `services/postgres-18`, and starts empty. You choose the version on the page of the database, while it is stopped.
 - If the version that created your data is no longer installed, DJAMP PRO says which one it needs instead of opening the data with another.
 
 ### What is different from the defaults

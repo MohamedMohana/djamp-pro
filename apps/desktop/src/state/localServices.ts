@@ -77,6 +77,8 @@ export function createLocalServiceStore(api: LocalServicesApi): LocalServiceStor
   let state: LocalServicesState = { overview: null, error: null, pending: {} };
   let poller: Poller | null = null;
   let watchers = 0;
+  /** Services whose start was asked for here and is not answered yet. */
+  const asked = new Set<string>();
   const listeners = new Set<() => void>();
   const eventListeners = new Set<(event: LocalServiceEvent) => void>();
 
@@ -103,6 +105,10 @@ export function createLocalServiceStore(api: LocalServicesApi): LocalServiceStor
 
     overview.services.forEach((service) => {
       const before = known.find((item) => item.id === service.id);
+      // A start can outlast its answer, or be the work of a project or of the app's launch.
+      if (before?.state === 'starting' && service.state === 'error' && !asked.has(service.id)) {
+        emit({ type: 'start-failed', service });
+      }
       if (!before?.install.running || service.install.running) {
         return;
       }
@@ -148,6 +154,9 @@ export function createLocalServiceStore(api: LocalServicesApi): LocalServiceStor
   ) => {
     const requests = new Map(services.map(({ id, state: before }) => [id, { state: transition, before }]));
     set({ pending: { ...state.pending, ...Object.fromEntries(requests) } });
+    if (transition === 'starting') {
+      requests.forEach((_, id) => asked.add(id));
+    }
     void poller?.refresh();
 
     await send(services.length === 1 ? services[0] : undefined, request);
@@ -161,7 +170,7 @@ export function createLocalServiceStore(api: LocalServicesApi): LocalServiceStor
     set({ pending });
     requests.forEach((_, id) => {
       const service = find(id);
-      if (transition === 'starting' && service?.state === 'error') {
+      if (asked.delete(id) && service?.state === 'error') {
         emit({ type: 'start-failed', service });
       }
     });

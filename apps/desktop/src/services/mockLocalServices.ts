@@ -260,6 +260,12 @@ function sampleServices(is: Tools['is']): LocalService[] {
       detail: NO_SPACE,
     });
   }
+  if (is('db-slow')) {
+    postgres.state = 'starting';
+    postgres.problem = problem('start_timeout', 'PostgreSQL has not answered yet. It is still starting.', {
+      seconds: 60,
+    });
+  }
   if (is('db-port')) {
     mysql.state = 'error';
     mysql.problem = problem('port_in_use', 'MySQL needs port 33069, which is used by mysqld (PID 812).', {
@@ -321,10 +327,11 @@ export function createMockLocalServices({ is, delay, controller, refuse }: Tools
   };
 
   const stop = async (service: LocalService) => {
-    if (service.state !== 'running') {
+    if (service.state !== 'running' && service.problem?.code !== 'start_timeout') {
       return;
     }
     service.state = 'stopping';
+    service.problem = null;
     await delay(700);
     service.state = 'stopped';
     service.pid = null;
