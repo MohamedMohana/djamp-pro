@@ -1,4 +1,5 @@
-"""Finding and installing the privileged helper, in a packaged app and a checkout.
+"""Finding, installing and removing the privileged helper, in a packaged app and
+a checkout.
 
 Nothing here reaches the real system. A stand-in for `osascript` runs the
 command the user would approve as the current user, against temporary
@@ -36,14 +37,20 @@ class FakeMac:
         self.staging = root / "tmp"
         self.approved: list[str] = []
         self.declines_prompt = False
-        self.launchctl = root / "launchctl"
+        launchctl = root / "launchctl"
         self._launchctl_log = root / "launchctl.log"
+        # What the approved command must never reach, and what it meets instead.
+        self._stand_ins = {
+            "/bin/launchctl": launchctl,
+            "/sbin/pfctl": Path("/usr/bin/true"),
+            "/var/run/djamp-pro": root / "run",
+        }
 
         # A fresh macOS has LaunchDaemons but no PrivilegedHelperTools.
         self.plist.parent.mkdir(parents=True)
         self.staging.mkdir()
-        self.launchctl.write_text(f'#!/bin/sh\necho "$*" >> {self._launchctl_log}\n', encoding="utf-8")
-        self.launchctl.chmod(0o755)
+        launchctl.write_text(f'#!/bin/sh\necho "$*" >> {self._launchctl_log}\n', encoding="utf-8")
+        launchctl.chmod(0o755)
 
     def staged(self, name: str) -> Path:
         [match] = self.staging.glob(f"*/{name}")
@@ -64,12 +71,9 @@ class FakeMac:
         self.while_prompting()
         if self.declines_prompt:
             return CommandResult(success=False, error="execution error: User canceled. (-128)")
-        run = subprocess.run(
-            ["/bin/sh", "-c", shell_command.replace("/bin/launchctl", str(self.launchctl))],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        for real, stand_in in self._stand_ins.items():
+            shell_command = shell_command.replace(real, str(stand_in))
+        run = subprocess.run(["/bin/sh", "-c", shell_command], capture_output=True, text=True, check=False)
         return CommandResult(success=run.returncode == 0, output=run.stdout, error=run.stderr)
 
     @property
@@ -134,6 +138,19 @@ def checkout(tmp_path, monkeypatch) -> Path:
         lambda: (built, CommandResult(success=True, output="Helper binary built")),
     )
     return built
+
+
+@pytest.fixture
+def planted(tmp_path, monkeypatch) -> Path:
+    """Put someone else's programs first on PATH; returns a file they create when one runs."""
+    ran = tmp_path / "planted-program-ran"
+    programs = tmp_path / "planted"
+    programs.mkdir()
+    for name in ("cat", "env", "install", "launchctl", "mkdir", "mktemp", "pfctl", "rm", "sh", "shasum"):
+        (programs / name).write_text(f'#!/bin/sh\n: > "{ran}"\n', encoding="utf-8")
+        (programs / name).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{programs}{os.pathsep}/usr/bin{os.pathsep}/bin")
+    return ran
 
 
 def _mode(path: Path) -> int:
@@ -306,6 +323,29 @@ def test_declined_prompt_is_reported(mac, packaged_app) -> None:
     assert not result.success
     assert "User canceled" in result.error
     assert mac.launchctl_calls == []
+
+
+def test_path_cannot_choose_what_install_and_uninstall_run_as_root(mac, packaged_app, planted) -> None:
+    assert macos_helper._install_macos_helper_impl().success
+    assert mac.binary.exists() and mac.plist.exists()
+
+    assert macos_helper._uninstall_macos_helper_impl().success
+    assert not mac.binary.exists() and not mac.plist.exists()
+    assert not planted.exists()
+
+
+def test_path_cannot_choose_what_removing_old_port_rules_runs_as_root(mac, planted, tmp_path, monkeypatch) -> None:
+    # The function names its files in /etc; move them below the temporary directory.
+    monkeypatch.setattr(macos_helper, "Path", lambda path: tmp_path / str(path).lstrip("/"))
+    monkeypatch.delenv("DJAMP_SKIP_PF", raising=False)
+    anchor = tmp_path / "etc" / "pf.anchors" / "djamp-pro"
+    anchor.parent.mkdir(parents=True)
+    anchor.write_text("old rules", encoding="utf-8")
+    (tmp_path / "etc" / "pf.conf").write_text("# rules of the system\n", encoding="utf-8")
+
+    assert macos_helper._disable_macos_pf_redirect_impl().success
+    assert not anchor.exists()
+    assert not planted.exists()
 
 
 # --- Where the helper is looked up -----------------------------------------

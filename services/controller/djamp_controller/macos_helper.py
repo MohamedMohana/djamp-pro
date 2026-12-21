@@ -186,7 +186,7 @@ def _disable_macos_pf_redirect_impl() -> CommandResult:
         return CommandResult(success=True, output="PF redirect already disabled")
 
     script_parts: List[str] = []
-    script_parts.append(f"rm -f {shlex.quote(str(anchor_path))}")
+    script_parts.append(f"/bin/rm -f {shlex.quote(str(anchor_path))}")
     if needs_conf_update:
         script_parts.append(f"/usr/bin/install -m 644 {shlex.quote(str(staged_pf_conf))} {shlex.quote(str(pf_conf))}")
     script_parts.append(f"/sbin/pfctl -f {shlex.quote(str(pf_conf))}")
@@ -418,9 +418,9 @@ def _uninstall_macos_helper_impl() -> CommandResult:
 
     script_parts = [
         f"/bin/launchctl bootout system {shlex.quote(str(MACOS_HELPER_PLIST))} >/dev/null 2>&1 || true",
-        f"rm -f {shlex.quote(str(MACOS_HELPER_PLIST))}",
-        f"rm -f {shlex.quote(str(MACOS_HELPER_BIN))}",
-        "rm -rf /var/run/djamp-pro >/dev/null 2>&1 || true",
+        f"/bin/rm -f {shlex.quote(str(MACOS_HELPER_PLIST))}",
+        f"/bin/rm -f {shlex.quote(str(MACOS_HELPER_BIN))}",
+        "/bin/rm -rf /var/run/djamp-pro >/dev/null 2>&1 || true",
     ]
     script = "set -e; " + " && ".join(script_parts)
     elevated = _run_with_macos_elevation(["/bin/sh", "-c", script], cwd=paths()["home"])
