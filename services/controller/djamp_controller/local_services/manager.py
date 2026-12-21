@@ -24,7 +24,14 @@ from ..subprocess_security import _sanitize_subprocess_command
 from .base import Installation, LocalService, ServiceProblem, service_env, version_key
 from .folders import Choice, choose, data_folders, data_root, ready_folder, runtime_dir
 from .homebrew import HOMEBREW_URL, HomebrewInstaller, install_command
-from .process_info import Listener, ServerProcess, listener_on, start_time, works_in
+from .process_info import (
+    Listener,
+    ServerProcess,
+    allow_many_open_files,
+    listener_on,
+    start_time,
+    works_in,
+)
 from .programs import brew_program, find_installations
 
 _MAX_LOG_BYTES = 10 * 1024 * 1024
@@ -126,7 +133,7 @@ class ServiceManager:
             "dataFolder": str(folder or (choice.folder if choice else data_root() / service.id)),
             "logPath": str(service_log_path(service.id)),
             "connection": service.connection(),
-            "consoleUrl": None,
+            "consoleUrl": service.console_url(shown) if shown else None,
             "install": {**install, "formulas": list(formulas), "command": install_command(formulas)},
         }
 
@@ -198,6 +205,7 @@ class ServiceManager:
         """Take over servers that an earlier controller left running, for example
         because it crashed."""
         self._closing.clear()
+        allow_many_open_files()
         for record in self._records.values():
             with record.operation:
                 if record.process is None:
@@ -452,8 +460,11 @@ class ServiceManager:
                 list(pool.map(quietly, known))
 
     def _port_problem(self, service: LocalService) -> Optional[ServiceProblem]:
-        listener = listener_on(service.port)
-        return _port_in_use(service, listener) if listener is not None else None
+        for port in (service.port, *service.other_ports):
+            listener = listener_on(port)
+            if listener is not None:
+                return _port_in_use(service, port, listener)
+        return None
 
     def _refuse_when_closing(self) -> None:
         if self._closing.is_set():
@@ -490,12 +501,12 @@ class ServiceManager:
         unfinished.replace(target)
 
 
-def _port_in_use(service: LocalService, listener: Listener) -> ServiceProblem:
+def _port_in_use(service: LocalService, port: int, listener: Listener) -> ServiceProblem:
     owner = f"{listener.name} (PID {listener.pid})" if listener.pid else "another program"
     return ServiceProblem(
         "port_in_use",
-        f"{service.name} needs port {service.port}, which is used by {owner}.",
-        port=service.port,
+        f"{service.name} needs port {port}, which is used by {owner}.",
+        port=port,
         process=listener.name,
         pid=listener.pid,
     )

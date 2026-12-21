@@ -3,14 +3,17 @@ their data. Uses stand-ins for Homebrew and the databases, see fake_services.py.
 
 import json
 import os
+import re
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -22,11 +25,13 @@ from djamp_controller.local_services import homebrew as homebrew_module
 from djamp_controller.local_services import process_info, programs
 from djamp_controller.local_services.base import Installation, ServiceProblem, service_env
 from djamp_controller.local_services.catalog import MANAGER
+from djamp_controller.local_services.chroma import ChromaService
 from djamp_controller.local_services.folders import choose
 from djamp_controller.local_services.manager import ServiceManager
 from djamp_controller.local_services.mysql import MySQLService
 from djamp_controller.local_services.postgres import PostgresService
 from djamp_controller.local_services.programs import find_installations
+from djamp_controller.local_services.qdrant import QdrantService
 from djamp_controller.local_services.redis import RedisService
 from djamp_controller.models import AppSettings, CommandResult
 from djamp_controller.paths import ensure_dirs, paths, service_log_path
@@ -77,6 +82,14 @@ def mysql() -> MySQLService:
 
 def redis() -> RedisService:
     return RedisService(free_port())
+
+
+def qdrant() -> QdrantService:
+    return QdrantService(free_port(), grpc_port=free_port())
+
+
+def chroma() -> ChromaService:
+    return ChromaService(free_port())
 
 
 def data_folder(name: str) -> Path:
@@ -156,6 +169,8 @@ def test_a_program_that_does_not_run_says_why(homebrew, new_manager) -> None:
         (mysql(), "/x/mysqld  Ver 8.4.13 for macos26.7 on arm64 (Homebrew)", "8.4.13", "8.4"),
         (mysql(), "/x/mysqld  Ver 26.10.0 for macos26.7 on arm64 (Homebrew)", "26.10.0", "26"),
         (redis(), "Redis server v=8.12.2 sha=0:0 malloc=libc bits=64", "8.12.2", "8"),
+        (qdrant(), "qdrant 1.21.0\n", "1.21.0", "1"),
+        (chroma(), "chroma 1.4.4\n", "1.4.4", "1"),
     ],
 )
 def test_versions_are_read_from_what_the_programs_print(service, output, version, series) -> None:
@@ -163,9 +178,18 @@ def test_versions_are_read_from_what_the_programs_print(service, output, version
     assert service.series(version) == series
 
 
-def test_mariadb_is_not_taken_for_mysql() -> None:
-    output = "mysqld  Ver 12.3.1-MariaDB for osx10.21 on arm64 (Homebrew)"
-    assert mysql().parse_version(output) == ""
+@pytest.mark.parametrize(
+    ("service", "output"),
+    [
+        # MariaDB, which cannot read the data of MySQL.
+        (mysql(), "mysqld  Ver 12.3.1-MariaDB for osx10.21 on arm64 (Homebrew)"),
+        # A program that colors source code.
+        (chroma(), "2.21.1\n"),
+        (chroma(), "chroma version 2.21.1\n"),
+    ],
+)
+def test_another_program_with_the_same_name_is_not_taken(service, output) -> None:
+    assert service.parse_version(output) == ""
 
 
 def test_the_users_own_database_settings_are_not_passed_on(monkeypatch) -> None:
@@ -186,6 +210,8 @@ def test_the_users_own_database_settings_are_not_passed_on(monkeypatch) -> None:
         ("postgresql@14", postgres(), "14.24", "SIGINT"),
         ("mysql@8.4", mysql(), "8.4.13", "SIGTERM"),
         ("redis", redis(), "8.12.2", "SIGTERM"),
+        ("qdrant", qdrant(), "1.21.0", "SIGTERM"),
+        ("chromadb", chroma(), "1.4.4", "SIGTERM"),
     ],
 )
 def test_start_and_stop(homebrew, new_manager, keg, service, version, stopped_by) -> None:
@@ -323,6 +349,34 @@ def test_a_port_owner_that_cannot_be_named_is_still_reported(homebrew, monkeypat
     assert process_info.listener_on(6389) == process_info.Listener(pid=None, name="")
 
 
+def test_the_second_port_of_a_service_is_checked_too(homebrew, new_manager) -> None:
+    homebrew.add("qdrant", "qdrant", "1.21.0")
+    service = qdrant()
+    manager = new_manager(service)
+    with socket.create_server(("127.0.0.1", service.grpc_port)):
+        problem = problem_of(lambda: manager.start("qdrant"))
+        assert (problem.code, problem.params["port"]) == ("port_in_use", service.grpc_port)
+    assert manager.start("qdrant") is True
+
+
+def test_servers_may_open_more_files_than_an_app_from_finder(monkeypatch) -> None:
+    unlimited = 2**63 - 1
+    changed = []
+
+    def limits(soft: int, hard: int) -> SimpleNamespace:
+        return SimpleNamespace(
+            RLIMIT_NOFILE=8,
+            RLIM_INFINITY=unlimited,
+            getrlimit=lambda kind: (soft, hard),
+            setrlimit=lambda kind, pair: changed.append(pair),
+        )
+
+    for soft, hard in [(256, unlimited), (256, 4096), (65536, unlimited), (unlimited, unlimited)]:
+        monkeypatch.setattr(process_info, "resource", limits(soft, hard))
+        process_info.allow_many_open_files()
+    assert changed == [(10240, unlimited), (4096, 4096)], "only ever raised"
+
+
 def test_several_services_start_side_by_side(homebrew, new_manager) -> None:
     homebrew.add("postgresql@14", "postgres", "14.24")
     homebrew.add("redis", "redis", "8.12.2")
@@ -355,6 +409,34 @@ def test_every_server_listens_on_this_computer_only() -> None:
     assert arguments[1] == "--no-defaults", "only works as the first argument"
     assert "--bind-address=127.0.0.1" in arguments
     assert "--loose-mysqlx=OFF" in arguments, "a second port on every network interface"
+    arguments = ChromaService(18000).command(copy, folder, runtime)
+    assert arguments[arguments.index("--host") + 1] == "127.0.0.1"
+
+
+def test_qdrant_is_closed_to_websites_and_the_internet(homebrew) -> None:
+    programs_folder = homebrew.add("qdrant", "qdrant", "1.21.0")
+    service = QdrantService(6343, grpc_port=6344)
+    (copy,) = find_installations(service)
+    folder = data_folder('with "quotes"')
+    folder.mkdir()
+
+    def settings() -> dict:
+        service.prepare(copy, folder)
+        return json.loads((folder / "config.yaml").read_text(encoding="utf-8"))
+
+    written = settings()
+    assert written["service"]["host"] == "127.0.0.1"
+    assert written["service"]["enable_cors"] is False, "any website could read the data"
+    assert written["telemetry_disabled"] is True
+    assert written["storage"]["storage_path"] == str(folder / "storage")
+    assert written["service"]["enable_static_content"] is False
+    assert service.console_url(copy) is None, "this copy came without the dashboard"
+
+    dashboard = programs_folder.parent / "share" / "qdrant" / "static"
+    dashboard.mkdir(parents=True)
+    (dashboard / "index.html").touch()
+    assert settings()["service"]["static_content_dir"] == str(dashboard)
+    assert service.console_url(copy) == "http://127.0.0.1:6343/dashboard"
 
 
 def test_redis_gets_its_modules_and_a_quoted_folder(homebrew) -> None:
@@ -648,6 +730,37 @@ def test_install_asks_homebrew_for_what_is_missing(homebrew, new_manager) -> Non
     assert call["settings"]["HOMEBREW_NO_INSTALL_CLEANUP"] == "1"
 
 
+def test_homebrew_gets_our_own_recipe_for_what_it_does_not_have(homebrew, new_manager) -> None:
+    homebrew.add("qdrant", "qdrant", "1.21.0", where="available")
+    manager = new_manager(qdrant())
+    recipe = homebrew.prefix / "Library/Taps/mohamedmohana/homebrew-djamp/Formula/qdrant.rb"
+    assert manager.status("qdrant", SETTINGS)["state"] == "not_installed"
+    assert not recipe.exists(), "nothing is written before the user asks for it"
+
+    manager.install("qdrant")
+    status = install_done(manager, "qdrant")
+    assert (status["state"], status["version"]) == ("stopped", "1.21.0")
+    assert recipe.read_text(encoding="utf-8") == QdrantService.recipe
+    (call,) = homebrew.calls
+    assert call["args"] == ["install", "--formula", "mohamedmohana/djamp/qdrant"]
+
+
+@pytest.mark.parametrize(
+    ("service", "project"),
+    [(QdrantService, "https://github.com/qdrant/"), (ChromaService, "https://github.com/chroma-core/")],
+)
+def test_a_recipe_takes_checked_files_from_the_project_itself(service, project) -> None:
+    lines = [line.strip() for line in service.recipe.splitlines()]
+    downloads = [number for number, line in enumerate(lines) if line.startswith("url ")]
+    assert len(downloads) >= 2, "one for each kind of Mac"
+    for number in downloads:
+        assert lines[number].startswith(f'url "{project}')
+        assert re.fullmatch(r'sha256 "[0-9a-f]{64}"', lines[number + 1])
+    # Homebrew finds a recipe by this rule.
+    file_name = service.formulas[0].rpartition("/")[2]
+    assert f"class {file_name.capitalize()} < Formula" in lines
+
+
 def test_pgvector_is_offered_next_to_a_version_without_it(homebrew, new_manager) -> None:
     homebrew.add("postgresql@14", "postgres", "14.24")
     status = new_manager(postgres()).status("postgres", SETTINGS)
@@ -717,7 +830,13 @@ def test_the_catalog_keeps_the_ports_that_projects_use(homebrew) -> None:
         item["id"]: item["port"]
         for item in (MANAGER.status(name, SETTINGS) for name in MANAGER.service_ids)
     }
-    assert ports == {"postgres": 54329, "mysql": 33069, "redis": 6389}
+    assert ports == {
+        "postgres": 54329,
+        "mysql": 33069,
+        "redis": 6389,
+        "qdrant": 6343,
+        "chroma": 18000,
+    }
 
 
 def test_client_programs_come_from_the_running_version(homebrew, new_manager) -> None:
