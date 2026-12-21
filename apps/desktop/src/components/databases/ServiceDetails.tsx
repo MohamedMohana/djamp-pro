@@ -75,6 +75,12 @@ export default function ServiceDetails({ service, state, homebrew, tab, onSelect
   const loadLog = useCallback(() => api.getLocalServiceLog(id, 'service'), [id]);
   const fills = installed ? tab === 'log' : service.install.running;
 
+  const viewLog = () => {
+    onSelectTab('log');
+    // The button that was pressed goes away, so the keyboard goes on from the tab.
+    document.getElementById('database-tab-log')?.focus();
+  };
+
   const openConsole = async (url: string) => {
     if (!(await open.page(url))) {
       toast.info(t.project.manualOpen(url));
@@ -130,7 +136,11 @@ export default function ServiceDetails({ service, state, homebrew, tab, onSelect
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-5 pt-1">
-        <ServiceNotices service={service} homebrew={homebrew} onViewLog={() => onSelectTab('log')} />
+        <ServiceNotices
+          service={service}
+          homebrew={homebrew}
+          onViewLog={tab === 'log' ? undefined : viewLog}
+        />
         {installed ? (
           <TabPanel
             idPrefix="database"

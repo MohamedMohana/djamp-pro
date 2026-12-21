@@ -15,7 +15,8 @@ import { missingPart } from './missingPart';
 interface ServiceNoticesProps {
   service: LocalService;
   homebrew: { installed: boolean; url: string };
-  onViewLog: () => void;
+  /** Left out while the log is on screen. */
+  onViewLog?: () => void;
 }
 
 interface Explanation {
@@ -38,7 +39,7 @@ export default function ServiceNotices({ service, homebrew, onViewLog }: Service
   const words = t.databases.problems;
   const { id, name, install } = service;
 
-  const viewLog = (
+  const viewLog = onViewLog && (
     <Button size="sm" onClick={onViewLog}>
       {t.databases.viewLog}
     </Button>

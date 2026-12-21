@@ -302,6 +302,7 @@ export function createMockApi(): DjampApi {
     }
     return undefined;
   };
+  const localServices = createMockLocalServices({ is, delay, controller, refuse });
 
   /** Builds a project's uv environment the first time; later starts find it as it was. */
   const prepareEnvironment = async (project: Project): Promise<ProjectEnvironment> => {
@@ -375,6 +376,12 @@ export function createMockApi(): DjampApi {
     if (is('no-conda') && project.runtimeMode === 'conda') {
       await delay(500);
       return refuse('Conda runtime selected but `conda` is not in PATH');
+    }
+    if (project.database.type === 'postgres') {
+      const { state, problem } = await localServices.startLocalService('postgres');
+      if (state !== 'running') {
+        return refuse(problem?.message ?? 'PostgreSQL is not installed.');
+      }
     }
     failedLogs.delete(project.id);
     const environment = project.runtimeMode === 'uv' ? await prepareEnvironment(project) : undefined;
@@ -636,7 +643,7 @@ export function createMockApi(): DjampApi {
       return done('accepting connections');
     },
     getDatabaseAdminUrl: async (id) => ({ url: `https://${find(id).domain}/phpmyadmin/` }),
-    ...createMockLocalServices({ is, delay, controller, refuse }),
+    ...localServices,
     getLogs: async (id, source) => {
       await delay(180);
       const project = find(id);

@@ -54,6 +54,19 @@ export default function LogView({ load, label, empty }: LogViewProps) {
     }
   }, [text, atEnd]);
 
+  // A notice above the log can take some of its height at any time.
+  useEffect(() => {
+    const element = consoleRef.current;
+    if (!element || !atEnd) {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [atEnd]);
+
   return (
     <div className="relative flex min-h-[14rem] flex-1 flex-col">
       <pre
