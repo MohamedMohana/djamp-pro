@@ -24,7 +24,7 @@ from ..subprocess_security import _sanitize_subprocess_command
 from .base import Installation, LocalService, ServiceProblem, service_env, version_key
 from .folders import Choice, choose, data_folders, data_root, ready_folder, runtime_dir
 from .homebrew import HOMEBREW_URL, HomebrewInstaller, install_command
-from .process_info import Listener, ServerProcess, describe_process, listener_on
+from .process_info import Listener, ServerProcess, listener_on, start_time, works_in
 from .programs import brew_program, find_installations
 
 _MAX_LOG_BYTES = 10 * 1024 * 1024
@@ -395,16 +395,15 @@ class ServiceManager:
 
     def _adopt(self, record: _Record) -> bool:
         """Take over our own server from an earlier controller. The note it left behind
-        identifies it. Older versions left none, but their servers were started with
-        our data folder as an argument."""
+        identifies it. Older versions left none, but their servers work in our data
+        folder as well."""
         service = record.service
         note = _read_json(self._note_path(service))
         process: Optional[ServerProcess] = None
         folder = data_root() / service.id
         installation: Optional[Installation] = None
         if note is not None:
-            info = describe_process(note["pid"])
-            if info is not None and info.started == note["started"]:
+            if start_time(note["pid"]) == note["started"]:
                 process = ServerProcess(note["pid"], note["started"])
                 folder = Path(note["folder"])
                 installation = Installation(
@@ -412,17 +411,17 @@ class ServiceManager:
                 )
         if process is None:
             listener = listener_on(service.port)
-            if listener is None or listener.pid is None:
+            if listener is None or listener.pid is None or not works_in(listener.pid, folder):
                 return False
-            info = describe_process(listener.pid)
-            if info is None or f"{folder} " not in f"{info.command} ":
+            started = start_time(listener.pid)
+            copies = [item for item in find_installations(service) if not item.broken]
+            if service.data_tied_to_series:
+                series = service.data_series(folder)
+                copies = [item for item in copies if item.series == series]
+            if started is None or not copies:
                 return False
-            process = ServerProcess(listener.pid, info.started)
-            series = service.data_series(folder)
-            copies = find_installations(service)
-            installation = next((item for item in copies if item.series == series), None)
-            if installation is None:
-                return False
+            process = ServerProcess(listener.pid, started)
+            installation = copies[0]
         with record.guard:
             record.process = process
             record.ready = False

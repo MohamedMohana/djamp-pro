@@ -261,7 +261,7 @@ def test_install_and_its_log(homebrew, manager) -> None:
     (homebrew.prefix / "bin" / "brew").unlink()
     status, answer = call("POST", "/api/services/mysql/install")
     assert status == 409
-    assert "https://brew.sh" in answer["detail"]
+    assert answer["detail"] == "Homebrew is not installed. Get it from https://brew.sh."
 
 
 # When the app opens and quits

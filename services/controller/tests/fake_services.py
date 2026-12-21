@@ -86,6 +86,7 @@ folder = option("-D")
 with open(os.path.join(folder, "PG_VERSION")) as file:
     if file.read().strip() != {series!r}:
         sys.exit("FATAL:  database files are incompatible with server")
+os.chdir(folder)
 serve(option("-h"), option("-p"), lambda client: None)
 """,
     "initdb": """
@@ -118,6 +119,7 @@ if "--initialize-insecure" in args:
     with open(os.path.join(folder, "mysql_upgrade_history"), "w") as file:
         file.write('{{"upgrade_history": [{{"version": "{version}"}}]}}')
     sys.exit()
+os.chdir(folder)
 serve(option("--bind-address"), option("--port"), lambda client: client.sendall(b"J\\0\\0\\0\\x0a8"))
 """,
     "redis-server": """

@@ -554,21 +554,30 @@ def test_a_reused_process_id_is_not_taken_for_a_server(homebrew, new_manager) ->
 
 
 @needs_lsof
-def test_a_server_of_version_1_2_is_recognized_by_its_folder(homebrew, new_manager) -> None:
-    homebrew.add("postgresql@14", "postgres", "14.24")
-    service = postgres()
-    new_manager(service).start("postgres")
-    # Version 1.2 left no note, but it passed the data folder as an argument as well.
-    (data_folder(".run") / "postgres.json").unlink()
+@pytest.mark.parametrize("make, keg, version", [(postgres, "postgresql@14", "14.24"), (redis, "redis", "8.12.2")])
+def test_a_server_of_version_1_2_is_recognized_by_its_folder(
+    homebrew, new_manager, make, keg, version
+) -> None:
+    service = make()
+    homebrew.add(keg, service.id, version)
+    note = data_folder(".run") / f"{service.id}.json"
+    new_manager(service).start(service.id)
+    # Version 1.2 left no note. Its servers work in our data folder all the same.
+    note.unlink()
     second = new_manager(service)
-    assert second.stop("postgres") is True
+    second.open()
+    status = second.status(service.id, SETTINGS)
+    assert (status["state"], status["version"]) == ("running", version)
+    assert second.stop(service.id) is True
+    assert not is_listening(service.port)
 
-    other_service = postgres()
-    new_manager(other_service).start("postgres")
-    (data_folder(".run") / "postgres.json").unlink()
-    data_folder("postgres").rename(data_folder("moved"))
-    third = new_manager(other_service)
-    assert third.stop("postgres") is False, "not our folder, so not our server"
+    second.start(service.id)
+    note.unlink()
+    data_folder(service.id).rename(data_folder("moved"))
+    data_folder(service.id).mkdir()
+    third = new_manager(service)
+    assert third.stop(service.id) is False, "not our folder, so not our server"
+    assert third.status(service.id, SETTINGS)["problem"]["code"] == "port_in_use"
 
 
 def test_quitting_stops_everything_and_nothing_starts_after_it(homebrew, new_manager) -> None:

@@ -8,7 +8,6 @@ it is unique.
 from __future__ import annotations
 
 import os
-import re
 import signal
 import subprocess
 from dataclasses import dataclass
@@ -24,14 +23,6 @@ from .base import HOST
 # zone are now.
 _PS_ENV: Dict[str, str] = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "TZ": "UTC"}
 
-_PS_LINE = re.compile(r"^\s*(\S+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s*(.*)$", re.DOTALL)
-
-
-@dataclass(frozen=True)
-class ProcessInfo:
-    started: str
-    command: str
-
 
 @dataclass(frozen=True)
 class Listener:
@@ -42,18 +33,21 @@ class Listener:
     name: str
 
 
-def describe_process(pid: int) -> Optional[ProcessInfo]:
-    """None when there is no such process, or when it already ended."""
-    # One -o per column: how a list such as "stat=,command=" is read differs between
+def start_time(pid: int) -> Optional[str]:
+    """When the process started, as text to compare. None when there is no such
+    process, or when it already ended."""
+    # One -o per column: how a list such as "stat=,lstart=" is read differs between
     # systems.
-    columns = ["-o", "stat=", "-o", "lstart=", "-o", "command="]
     result = _run_blocking(
-        ["ps", "-ww", *columns, "-p", str(int(pid))], paths()["home"], _PS_ENV, timeout=5
+        ["ps", "-o", "stat=", "-o", "lstart=", "-p", str(int(pid))],
+        paths()["home"],
+        _PS_ENV,
+        timeout=5,
     )
-    match = _PS_LINE.match(result.output) if result.success else None
-    if match is None or match.group(1).startswith("Z"):
+    state, _, started = result.output.strip().partition(" ")
+    if not result.success or state.startswith("Z"):
         return None
-    return ProcessInfo(started=" ".join(match.group(2).split()), command=match.group(3).strip())
+    return " ".join(started.split()) or None
 
 
 def listener_on(port: int) -> Optional[Listener]:
@@ -79,6 +73,24 @@ def listener_on(port: int) -> Optional[Listener]:
     return Listener(pid=None, name="")
 
 
+def works_in(pid: int, folder: Path) -> bool:
+    """Whether the process has this folder as its working directory. Every database
+    server moves into its data folder when it starts."""
+    try:
+        wanted = folder.stat()
+    except OSError:
+        return False
+    result = _run_blocking(
+        ["lsof", "-a", "-p", str(int(pid)), "-d", "cwd", "-F", "Di"],
+        paths()["home"],
+        _PS_ENV,
+        timeout=10,
+    )
+    # By number, because lsof writes special characters in a path its own way.
+    found = {line[:1]: line[1:] for line in result.output.splitlines()}
+    return (found.get("D"), found.get("i")) == (hex(wanted.st_dev), str(wanted.st_ino))
+
+
 def _program_name(pid: int) -> str:
     """The full program name. `lsof` cuts it short."""
     result = _run_blocking(
@@ -99,8 +111,7 @@ class ServerProcess:
 
     @classmethod
     def from_child(cls, child: "subprocess.Popen[bytes]") -> "ServerProcess":
-        info = describe_process(child.pid)
-        return cls(child.pid, info.started if info else "", child)
+        return cls(child.pid, start_time(child.pid) or "", child)
 
     @property
     def exit_code(self) -> Optional[int]:
@@ -110,8 +121,7 @@ class ServerProcess:
     def alive(self) -> bool:
         if self._child is not None:
             return self._child.poll() is None
-        info = describe_process(self.pid)
-        return info is not None and info.started == self.started
+        return start_time(self.pid) == self.started
 
     def send(self, stop_signal: signal.Signals) -> None:
         # alive() right before signalling: the ID could belong to someone else by now.
