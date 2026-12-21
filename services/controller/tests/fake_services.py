@@ -50,6 +50,14 @@ def option(name):
         return args[args.index(name) + 1]
     return next(arg.split("=", 1)[1] for arg in args if arg.startswith(name + "="))
 
+# Answers web requests for one address.
+def web(path):
+    def answer(client):
+        found = client.recv(1000).startswith(b"GET " + path.encode() + b" ")
+        status = b"200 OK" if found else b"404 Not Found"
+        client.sendall(b"HTTP/1.1 " + status + b"\\r\\nContent-Length: 0\\r\\n\\r\\n")
+    return answer
+
 def serve(host, port, answer):
     if note("crash") is not None:
         sys.exit(note("crash"))
@@ -131,12 +139,33 @@ with open(args[0]) as file:
 os.chdir(settings["dir"].strip('"'))
 serve(settings["bind"], settings["port"], lambda c: c.recv(6) == b"PING\\r\\n" and c.sendall(b"+PONG\\r\\n"))
 """,
+    "qdrant": """
+import json
+with open(option("--config-path")) as file:
+    service = json.load(file)["service"]
+second = socket.socket()
+second.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+second.bind((service["host"], service["grpc_port"]))
+second.listen()
+serve(service["host"], service["http_port"], web("/readyz"))
+""",
+    "chroma": """
+if args[0] != "run" or not os.path.isdir(option("--path")):
+    sys.exit("error: unrecognized arguments")
+serve(option("--host"), option("--port"), web("/api/v2/heartbeat"))
+""",
 }
 
 _BREW = """#!{python} -IS
 import json, os, signal, sys, time
 
 prefix = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+def tap(user, name):
+    return os.path.join(prefix, "Library", "Taps", user, "homebrew-" + name)
+
+if sys.argv[1] == "--repository":
+    print(tap(*sys.argv[2].split("/")))
+    sys.exit()
 settings = {{key: value for key, value in os.environ.items() if key.startswith("HOMEBREW")}}
 with open(os.path.join(prefix, "brew-calls"), "a") as file:
     file.write(json.dumps({{"args": sys.argv[1:], "settings": settings}}) + "\\n")
@@ -148,8 +177,10 @@ try:
 except KeyboardInterrupt:
     sys.exit(130)
 for name in names:
+    *own, name = name.split("/")
     ready = os.path.join(prefix, "available", name)
-    if not os.path.isdir(ready):
+    recipe = os.path.join(tap(*own), "Formula", name + ".rb") if own else ready
+    if not os.path.isdir(ready) or not os.path.exists(recipe):
         print("==> Some advice")
         sys.exit("Error: No available formula with the name \\"" + name + "\\".")
     os.rename(ready, os.path.join(prefix, "opt", name))
@@ -160,12 +191,16 @@ _PROGRAMS = {
     "postgres": ("postgres", "initdb", "pg_isready", "pg_config", "psql"),
     "mysql": ("mysqld",),
     "redis": ("redis-server",),
+    "qdrant": ("qdrant",),
+    "chroma": ("chroma",),
 }
 
 _VERSION_OUTPUT = {
     "postgres": "postgres (PostgreSQL) {version} (Homebrew)",
     "mysql": "/opt/homebrew/bin/mysqld  Ver {version} for macos26.7 on arm64 (Homebrew)",
     "redis": "Redis server v={version} sha=00000000:0 malloc=libc bits=64 build=1",
+    "qdrant": "qdrant {version}",
+    "chroma": "chroma {version}",
 }
 
 

@@ -15,11 +15,16 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from ..paths import _tail_file, paths, service_log_path
-from ..subprocess_security import _sanitize_subprocess_command
+from ..subprocess_security import _run_blocking, _sanitize_subprocess_command
 from .base import LocalService, ServiceProblem, last_lines
 from .programs import brew_program, find_installations
 
 HOMEBREW_URL = "https://brew.sh"
+
+# Where the recipes go for services that Homebrew itself does not have: a collection
+# ("tap") that only exists in the user's Homebrew. It is named after our GitHub account
+# because Homebrew looks there for a collection that is missing on the computer.
+OWN_TAP = "mohamedmohana/djamp"
 
 # Install what was asked for and leave everything else on the Mac as it is. By
 # default Homebrew would also upgrade other programs that share a library with the
@@ -124,6 +129,8 @@ class HomebrewInstaller:
         command = _sanitize_subprocess_command(
             [str(brew), "install", "--formula", *job.formulas], home, env
         )
+        if service.recipe:
+            _write_recipe(brew, service, env)
         job.log.parent.mkdir(parents=True, exist_ok=True)
         with open(job.log, "wb") as log:
             log.write(f"$ {install_command(job.formulas)}\n".encode("utf-8"))
@@ -147,6 +154,18 @@ class HomebrewInstaller:
             raise _install_failed(job, _errors(job.log))
         if service.missing_formulas(find_installations(service)):
             raise _install_failed(job, f"Homebrew finished, but {service.name} was not found.")
+
+
+def _write_recipe(brew: Path, service: LocalService, env: Dict[str, str]) -> None:
+    """Put our own recipe where `brew install` looks for it. Homebrew downloads the
+    files it names, compares their checksums and installs them, like any other recipe."""
+    tap = _run_blocking([str(brew), "--repository", OWN_TAP], paths()["home"], env, timeout=60)
+    folder = Path(tap.output.strip())
+    if not tap.success or not folder.is_absolute():
+        raise RuntimeError(last_lines(tap.error) or "Homebrew did not say where its recipes are.")
+    recipe = folder / "Formula" / f"{service.formulas[0].rpartition('/')[2]}.rb"
+    recipe.parent.mkdir(parents=True, exist_ok=True)
+    recipe.write_text(service.recipe, encoding="utf-8")
 
 
 def _install_failed(job: _Job, detail: str) -> ServiceProblem:
