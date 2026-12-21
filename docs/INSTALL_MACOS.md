@@ -89,7 +89,13 @@ services/controller/.venv/bin/python -m pip install -r services/controller/requi
 npm run dev
 ```
 
-When run this way the app starts the controller from `services/controller` with that virtualenv, and **Install Helper** first builds the helper from `services/priv-helper` with `cargo`.
+When run this way the app starts the controller from `services/controller` with that virtualenv, and **Install Helper** first builds the helper from `services/priv-helper`, which needs `cargo`.
+
+If your `cargo` comes from `rustup`, that build currently fails with "Executable is not permitted: rustup". Until this is fixed, start the app with the toolchain's own directory first on `PATH`:
+
+```bash
+PATH="$(dirname "$(rustup which cargo)"):$PATH" npm run dev
+```
 
 ## Verify app health
 
