@@ -379,8 +379,10 @@ def _install_macos_helper_impl() -> CommandResult:
         hashlib.sha256(plist_data).hexdigest(),
     )
     # Start root's script with an empty environment: it runs shasum, a Perl
-    # script, and Perl loads code that environment variables point it to.
-    elevated = _run_with_macos_elevation(["/usr/bin/env", "-i", "/bin/sh", "-c", script], cwd=stage_dir)
+    # script, and Perl loads code that environment variables point it to. No cwd,
+    # because that would put a `cd` in front, where a shell function exported by
+    # the user could take its place.
+    elevated = _run_with_macos_elevation(["/usr/bin/env", "-i", "/bin/sh", "-c", script])
 
     try:
         shutil.rmtree(stage_dir, ignore_errors=True)

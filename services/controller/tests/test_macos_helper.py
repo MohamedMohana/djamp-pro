@@ -292,6 +292,9 @@ def test_environment_cannot_add_code_to_the_elevated_script(mac, packaged_app, t
 
     assert macos_helper._install_macos_helper_impl().success
     assert not ran.exists()
+    # Anything in front of this would still run in the user's environment.
+    [command] = mac.approved
+    assert command.startswith("/usr/bin/env -i /bin/sh -c ")
 
 
 def test_failed_step_is_reported_and_starts_nothing(mac, packaged_app) -> None:
