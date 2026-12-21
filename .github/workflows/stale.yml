@@ -21,4 +21,6 @@ jobs:
           stale-issue-label: stale
           stale-pr-label: stale
           exempt-issue-labels: "security,priority:p0,priority:p1,release,pinned"
-          exempt-pr-labels: "security,priority:p0,priority:p1,pinned"
+          # `dependencies` keeps Dependabot PRs open. Closing one tells Dependabot
+          # to stop proposing that version, which silently drops security fixes.
+          exempt-pr-labels: "security,priority:p0,priority:p1,pinned,dependencies"
