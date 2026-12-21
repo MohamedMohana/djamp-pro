@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import djamp_controller.main as controller_main  # noqa: E402
 from djamp_controller import domains, macos_helper, subprocess_security  # noqa: E402
 from djamp_controller.models import CommandResult  # noqa: E402
-from djamp_controller.paths import _bundled_helper_path  # noqa: E402
+from djamp_controller.paths import _bundled_helper_path, paths  # noqa: E402
 
 BUNDLED = b"helper shipped with the app"
 BUILT = b"helper built from the checkout"
@@ -86,9 +86,6 @@ class FakeMac:
 @pytest.fixture
 def mac(tmp_path, monkeypatch) -> FakeMac:
     fake = FakeMac(tmp_path)
-    home = tmp_path / "djamp-home"
-    home.mkdir()
-    monkeypatch.setenv("DJAMP_HOME", str(home))
     monkeypatch.delenv("DJAMP_PRIV_HELPER", raising=False)
     monkeypatch.setattr(tempfile, "tempdir", str(fake.staging))
     monkeypatch.setattr(macos_helper.platform, "system", lambda: "Darwin")
@@ -395,9 +392,9 @@ def test_status_in_a_checkout_names_no_bundled_helper(mac, checkout) -> None:
 # --- Running the bundled helper without the service ------------------------
 
 
-def test_only_the_bundled_helper_may_run_from_the_app(mac, packaged_app, tmp_path, monkeypatch) -> None:
+def test_only_the_bundled_helper_may_run_from_the_app(mac, packaged_app, monkeypatch) -> None:
     def resolve(program: Path) -> list[str]:
-        return subprocess_security._sanitize_subprocess_command([str(program), "hosts", "clear"], tmp_path / "djamp-home")
+        return subprocess_security._sanitize_subprocess_command([str(program), "hosts", "clear"], paths()["home"])
 
     # Installed apps live in /Applications, which is not an allowed location.
     assert resolve(packaged_app)[0] == str(packaged_app)
