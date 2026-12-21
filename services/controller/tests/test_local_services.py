@@ -765,6 +765,13 @@ def install_done(manager: ServiceManager, service_id: str) -> dict:
     return manager.status(service_id, SETTINGS)
 
 
+def wait_until_downloading(manager: ServiceManager, service_id: str) -> dict:
+    wait_until(
+        lambda: manager.status(service_id, SETTINGS)["install"]["step"] == "downloading"
+    )
+    return manager.status(service_id, SETTINGS)
+
+
 def test_install_asks_homebrew_for_what_is_missing(homebrew, new_manager) -> None:
     homebrew.add_pgvector(homebrew.add("postgresql@18", "postgres", "18.7", where="available"))
     (homebrew.prefix / "available" / "pgvector").mkdir()
@@ -773,10 +780,10 @@ def test_install_asks_homebrew_for_what_is_missing(homebrew, new_manager) -> Non
     assert homebrew.calls == [], "nothing is installed before the user asks for it"
 
     manager.install("postgres")
-    wait_until(lambda: manager.status("postgres", SETTINGS)["install"]["progress"] != "")
-    status = manager.status("postgres", SETTINGS)
+    status = wait_until_downloading(manager, "postgres")
     assert status["state"] == "installing"
-    assert status["install"]["progress"] == "Fetching postgresql@18, pgvector"
+    # Without the 30 MB of the package list, which Homebrew had already.
+    assert status["install"]["downloadedMegabytes"] == 7
     manager.install("postgres")  # A second press while it runs.
 
     homebrew.release()
@@ -802,8 +809,10 @@ def test_an_install_needs_enough_space_and_leaves_no_downloads(
     monkeypatch.setattr(
         homebrew_module.shutil, "disk_usage", lambda path: SimpleNamespace(free=free[0] * 1_000_000)
     )
-    problem = problem_of(lambda: manager.install("redis"))
-    assert (problem.code, problem.params) == ("disk_full", {"needed": needed, "free": needed - 1})
+    manager.install("redis")
+    problem = manager.status("redis", SETTINGS)["install"]["problem"]
+    assert problem["code"] == "disk_full"
+    assert problem["params"] == {"needed": needed, "free": needed - 1}
     assert homebrew.calls == []
 
     free[0] = needed
@@ -820,7 +829,9 @@ def test_homebrew_gets_our_own_recipe_for_what_it_does_not_have(homebrew, new_ma
     homebrew.add("qdrant", "qdrant", "1.21.0", where="available")
     manager = new_manager(qdrant())
     recipe = homebrew.prefix / "Library/Taps/mohamedmohana/homebrew-djamp/Formula/qdrant.rb"
-    assert manager.status("qdrant", SETTINGS)["state"] == "not_installed"
+    status = manager.status("qdrant", SETTINGS)
+    assert status["state"] == "not_installed"
+    assert status["install"]["command"] == "", "Homebrew would look for the recipe on GitHub"
     assert not recipe.exists(), "nothing is written before the user asks for it"
 
     manager.install("qdrant")
@@ -852,9 +863,11 @@ def test_pgvector_is_offered_next_to_a_version_without_it(homebrew, new_manager)
     status = new_manager(postgres()).status("postgres", SETTINGS)
     assert status["state"] == "stopped"
     assert status["install"]["command"] == "brew install postgresql@18 pgvector"
+    assert status["install"]["diskMegabytes"] == PostgresService.size.disk
     homebrew.add("postgresql@18", "postgres", "18.7")
     status = new_manager(postgres()).status("postgres", SETTINGS)
     assert status["install"]["command"] == "brew install pgvector"
+    assert status["install"]["diskMegabytes"] == 1
 
 
 def test_a_failed_install_shows_the_error_of_homebrew(homebrew, new_manager) -> None:
@@ -877,13 +890,13 @@ def test_an_install_can_be_cancelled_and_ends_when_the_app_quits(homebrew, new_m
     homebrew.add("redis", "redis", "8.12.2", where="available")
     manager = new_manager(redis())
     manager.install("redis")
-    wait_until(lambda: manager.status("redis", SETTINGS)["install"]["progress"] != "")
+    wait_until_downloading(manager, "redis")
     manager.cancel_install("redis")
     status = install_done(manager, "redis")
     assert (status["state"], status["install"]["problem"]) == ("not_installed", None)
 
     manager.install("redis")
-    wait_until(lambda: manager.status("redis", SETTINGS)["install"]["progress"] != "")
+    wait_until_downloading(manager, "redis")
     manager.begin_shutdown()
     assert install_done(manager, "redis")["state"] == "not_installed"
 
@@ -894,21 +907,54 @@ def test_installs_wait_for_each_other(homebrew, new_manager) -> None:
     homebrew.add("mysql@8.4", "mysql", "8.4.13", where="available")
     manager = new_manager(mysql(), redis())
     manager.install("redis")
-    wait_until(lambda: len(homebrew.calls) == 1)
+    wait_until_downloading(manager, "redis")
     manager.install("mysql")
-    assert manager.status("mysql", SETTINGS)["state"] == "installing"
+    status = manager.status("mysql", SETTINGS)
+    assert (status["state"], status["install"]["step"]) == ("installing", "waiting")
+    # One that has not begun can be cancelled at once, and asked for again.
+    manager.cancel_install("mysql")
+    assert manager.status("mysql", SETTINGS)["state"] == "not_installed"
+    manager.install("mysql")
     assert len(homebrew.calls) == 1
     homebrew.release()
     assert install_done(manager, "mysql")["state"] == "stopped"
+    assert install_done(manager, "redis")["state"] == "stopped"
     assert len(homebrew.calls) == 2
+
+
+def test_the_steps_of_an_install_come_from_what_homebrew_prints(homebrew) -> None:
+    job = homebrew_module._Job(("redis",), service_log_path("redis-install"))
+    job.log.parent.mkdir(parents=True, exist_ok=True)
+    assert homebrew_module._step(job) == "waiting"
+    job.begun = True
+    # The log of an earlier install is still there until Homebrew starts.
+    job.log.write_text("==> Pouring redis--8.10.0.arm64_tahoe.bottle.tar.gz\n")
+    assert homebrew_module._step(job) == "preparing"
+    job.process = SimpleNamespace()
+    printed = "$ brew install redis\n"
+    for line, step in (
+        ("==> Auto-updating Homebrew...", "preparing"),
+        ("==> Fetching downloads for: redis", "downloading"),
+        ("==> Pouring redis--8.12.2.arm64_tahoe.bottle.tar.gz", "installing"),
+        ("==> Caveats", "installing"),
+    ):
+        printed += line + "\n"
+        job.log.write_text(printed)
+        assert homebrew_module._step(job) == step
+    job.cancelled = True
+    assert homebrew_module._step(job) == "cancelling"
 
 
 def test_without_homebrew_the_user_learns_where_to_get_it(homebrew, new_manager) -> None:
     (homebrew.prefix / "bin" / "brew").unlink()
     manager = new_manager(redis())
     assert manager.overview(SETTINGS)["homebrew"]["installed"] is False
-    problem = problem_of(lambda: manager.install("redis"))
-    assert (problem.code, problem.params["url"]) == ("homebrew_missing", homebrew_module.HOMEBREW_URL)
+    manager.install("redis")
+    status = manager.status("redis", SETTINGS)
+    assert (status["state"], status["install"]["running"]) == ("not_installed", False)
+    problem = status["install"]["problem"]
+    assert problem["code"] == "homebrew_missing"
+    assert problem["params"]["url"] == homebrew_module.HOMEBREW_URL
 
 
 def test_the_catalog_keeps_the_ports_that_projects_use(homebrew) -> None:

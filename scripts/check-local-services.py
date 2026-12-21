@@ -260,8 +260,8 @@ def install(controller: Controller, service: str) -> None:
     shown = ""
     while True:
         job = controller.call("GET", f"/{service}")["install"]
-        if job["progress"] != shown:
-            shown = job["progress"]
+        if job["step"] != shown:
+            shown = job["step"]
             print(f"   {shown}", flush=True)
         if not job["running"]:
             break
@@ -284,8 +284,8 @@ def expect_text(service: str, status: dict[str, Any], when: str) -> None:
 def check(controller: Controller, service: str, may_install: bool) -> dict[str, str]:
     row: dict[str, str] = {}
     status = controller.call("GET", f"/{service}")
-    if status["install"]["command"] and may_install:
-        print(f"   {status['install']['command']}", flush=True)
+    if status["install"]["formulas"] and may_install:
+        print(f"   brew install {' '.join(status['install']['formulas'])}", flush=True)
         used, kept = disk_use(), downloads()
         began = time.monotonic()
         install(controller, service)

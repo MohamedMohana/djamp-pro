@@ -1048,7 +1048,7 @@ async def patch_settings(payload: Dict[str, Any]) -> AppSettings:
     updated: Optional[AppSettings] = None
     # These change through /api/services. A settings screen that saves everything it
     # loaded earlier must not undo that.
-    owned_by_services = ("enabledServices", "serviceVersions")
+    owned_by_services = ("servicesOnLaunch", "serviceVersions")
     payload = {key: value for key, value in payload.items() if key not in owned_by_services}
 
     def mutator(registry: Registry) -> Registry:

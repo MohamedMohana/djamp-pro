@@ -66,10 +66,8 @@ class AppSettings(BaseModel):
     anyDomainOverrideEnabled: bool = False
     standardPortsEnabled: bool = True
     restoreOnQuit: bool = True
-    # Local services that start and stop together, and whether they do so when the
-    # app opens.
-    enabledServices: List[str] = Field(default_factory=list)
-    startServicesOnLaunch: bool = False
+    # Local services that start whenever the app is opened.
+    servicesOnLaunch: List[str] = Field(default_factory=list)
     # The version line a user switched a service to, such as {"postgres": "18"}.
     # Without an entry the existing data folder decides.
     serviceVersions: Dict[str, str] = Field(default_factory=dict)

@@ -188,3 +188,7 @@ class LocalService:
     def missing_formulas(self, installations: Sequence[Installation]) -> Tuple[str, ...]:
         """What to ask Homebrew for to make this service complete."""
         return () if installations else self.formulas
+
+    def missing_size(self, formulas: Sequence[str]) -> Size:
+        """The space those need."""
+        return self.size

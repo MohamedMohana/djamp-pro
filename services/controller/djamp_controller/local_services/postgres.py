@@ -123,6 +123,9 @@ class PostgresService(LocalService):
         present = installed_formulas()
         return tuple(name for name in self.formulas if name not in present)
 
+    def missing_size(self, formulas: Sequence[str]) -> Size:
+        return self.size if self.formulas[0] in formulas else Size(download=1, disk=1)
+
     def _vector_version(self, installation: Installation) -> str:
         """The pgvector version this copy can load, or an empty string."""
         if installation.broken:

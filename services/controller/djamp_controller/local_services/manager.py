@@ -1,8 +1,7 @@
 """Starting, stopping and watching the local services.
 
 Works like the server list in MAMP PRO: every service has its own port, data
-folder and log, the ones that are switched on start and stop together, and the
-user's own databases are never touched.
+folder and log, and the user's own databases are never touched.
 
 The methods block, some of them for seconds, so call them from a worker thread.
 """
@@ -79,7 +78,6 @@ class ServiceManager:
         return {
             "services": [self.status(service_id, settings) for service_id in self._records],
             "homebrew": {"installed": brew_program() is not None, "url": HOMEBREW_URL},
-            "startOnLaunch": settings.startServicesOnLaunch,
         }
 
     def status(self, service_id: str, settings: AppSettings) -> Dict[str, Any]:
@@ -104,6 +102,7 @@ class ServiceManager:
         if shown_problem is not None and shown_problem.code in _LOOKED_UP:
             shown_problem = None
         formulas = service.missing_formulas(installations)
+        size = service.missing_size(formulas)
         install = self._homebrew.status(service.id)
         if not formulas:
             install["problem"] = None
@@ -118,28 +117,31 @@ class ServiceManager:
             state = "error" if shown_problem else "stopped"
 
         shown = active or (choice.installation if choice else None)
+        folder = folder or (choice.folder if choice else data_root() / service.id)
         return {
             "id": service.id,
             "name": service.name,
             "kind": service.kind,
             "state": state,
             "problem": shown_problem.as_dict() if shown_problem else None,
-            "enabled": service.id in settings.enabledServices,
+            "startOnLaunch": service.id in settings.servicesOnLaunch,
             "version": shown.version if shown else "",
             "versions": _versions(service, installations, shown),
             "features": service.features(shown) if shown else [],
             "port": service.port,
             "pid": process.pid if process else None,
-            "dataFolder": str(folder or (choice.folder if choice else data_root() / service.id)),
+            "dataFolder": str(folder),
+            "dataFolderExists": folder.is_dir(),
             "logPath": str(service_log_path(service.id)),
             "connection": service.connection(),
             "consoleUrl": service.console_url(shown) if shown else None,
             "install": {
                 **install,
                 "formulas": list(formulas),
-                "command": install_command(formulas),
-                "downloadMegabytes": service.size.download,
-                "diskMegabytes": service.size.disk,
+                # Empty when it only works after we wrote our recipe.
+                "command": "" if service.recipe else install_command(formulas),
+                "downloadMegabytes": size.download,
+                "diskMegabytes": size.disk,
             },
         }
 
