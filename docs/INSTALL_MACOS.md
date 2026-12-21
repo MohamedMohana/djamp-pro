@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - macOS 13+
-- Node.js 18+
+- Node.js 20.19+
 - npm
 - Python 3.10+
 - Rust stable
