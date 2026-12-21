@@ -71,6 +71,38 @@ def _disallowed_executable_roots() -> List[Path]:
     return [root.expanduser().resolve() for root in _DISALLOWED_EXECUTABLE_ROOTS]
 
 
+def _installer_dirs(executable_name: str) -> List[Path]:
+    """Where a tool's own installer puts it, for tools that count on the PATH a
+    shell profile builds. An app opened from Finder does not get that PATH.
+
+    The list is per tool on purpose: one list searched for every name would let a
+    bare `python` resolve to an interpreter the project never chose. Every
+    directory here lies inside `_allowed_executable_roots` already, so this adds
+    places to look, not places to run programs from.
+    """
+    home = Path.home()
+    if executable_name == "uv":
+        # Before 0.5 uv was installed into cargo's directory. Upgrading leaves
+        # that copy behind, so the current location comes first.
+        return [home / ".local" / "bin", home / ".cargo" / "bin"]
+    if executable_name == "conda":
+        # `condabin` holds conda alone; the `bin` next to it also has a python
+        # and an openssl.
+        return [
+            prefix / "condabin"
+            for prefix in (
+                home / "miniconda3",
+                home / "anaconda3",
+                home / "miniforge3",
+                home / "opt" / "miniconda3",
+                home / "opt" / "anaconda3",
+                Path("/opt/miniconda3"),
+                Path("/opt/anaconda3"),
+            )
+        ]
+    return []
+
+
 def _find_allowed_executable(
     executable_name: str,
     cwd: Path,
@@ -125,9 +157,10 @@ def _resolve_allowed_executable_path(
             continue
 
     # Ensure common safe roots are still checked even when PATH is polluted by other toolchains.
-    for root in allowed_roots:
+    # The installer directories come last so they never replace a program found elsewhere.
+    for directory in [*allowed_roots, *_installer_dirs(executable_name)]:
         try:
-            candidates.append((root / executable_name).resolve())
+            candidates.append((directory / executable_name).resolve())
         except Exception:
             continue
 

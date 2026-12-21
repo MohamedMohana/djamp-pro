@@ -152,6 +152,7 @@ from .processes import (  # noqa: F401 -- some names are re-exported for compati
     _ensure_server_package,
     _ensure_uv_runtime,
     _find_manage_py,
+    _inherited_env,
     _is_port_open,
     _kill_processes_on_port,
     _kill_stray_project_processes,
@@ -1303,14 +1304,15 @@ async def create_venv(payload: CreateVenvPayload) -> Dict[str, str]:
     project = _sanitize_user_project_path(payload.path)
     venv = project / ".venv"
 
+    env = _inherited_env()
     uv_bin = _find_allowed_executable("uv", project)
     if uv_bin:
-        result = await asyncio.to_thread(_run_blocking, [uv_bin, "venv", str(venv)], project)
+        result = await asyncio.to_thread(_run_blocking, [uv_bin, "venv", str(venv)], project, env)
     else:
-        py = _find_allowed_executable("python3", project) or _find_allowed_executable("python", project)
+        py = _find_allowed_executable("python3", project, env) or _find_allowed_executable("python", project, env)
         if not py:
             raise HTTPException(status_code=500, detail="No Python interpreter found")
-        result = await asyncio.to_thread(_run_blocking, [py, "-m", "venv", str(venv)], project)
+        result = await asyncio.to_thread(_run_blocking, [py, "-m", "venv", str(venv)], project, env)
 
     if not result.success:
         raise HTTPException(status_code=500, detail=result.error)
@@ -1342,12 +1344,14 @@ async def install_dependencies(payload: InstallDependenciesPayload) -> CommandRe
             _run_blocking,
             [uv_bin, "pip", "install", "--python", interpreter, "-r", str(req)],
             Path(project.path),
+            _inherited_env(),
         )
     else:
         result = await asyncio.to_thread(
             _run_blocking,
             [interpreter, "-m", "pip", "install", "-r", str(req)],
             Path(project.path),
+            _inherited_env(),
         )
 
     return result

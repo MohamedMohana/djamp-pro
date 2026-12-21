@@ -34,6 +34,9 @@ SERVICE_PROCESSES: Dict[str, Tuple[asyncio.subprocess.Process, Any]] = {}
 # loop only holds a weak reference and a task can be garbage-collected mid-run.
 _BACKGROUND_TASKS: set = set()
 
+# All that is on the PATH of an app opened from Finder, the Dock, or Spotlight.
+_SYSTEM_PATH_DIRS = frozenset({"/usr/bin", "/bin", "/usr/sbin", "/sbin"})
+
 
 def _spawn_background_task(coro: Any, label: str) -> None:
     task = asyncio.create_task(coro)
@@ -275,8 +278,39 @@ def _ensure_django_settings_override(project: Project) -> str:
     return module_name
 
 
-def _base_env(project: Project) -> Dict[str, str]:
+def _inherited_env() -> Dict[str, str]:
+    """The controller's environment for processes that work on a project: its
+    server and tasks, and the uv and pip runs that prepare its virtualenv.
+
+    An app opened from Finder has only the system directories on PATH. The one
+    Python there is Apple's, 3.9 at the time of writing, so uv would build the
+    virtualenv on that unless it manages a newer one itself, and a project would
+    find neither `node` nor `pg_config`. In that case the directories a terminal
+    usually has are put in front. Any other PATH was set up by someone and is
+    passed on unchanged.
+
+    Never apply this to `os.environ`: the controller also uses `osascript` to run
+    commands as administrator, and those must not be looked up in directories the
+    user's other programs can write to.
+    """
     env = os.environ.copy()
+    system_dirs = [entry for entry in env.get("PATH", "").split(os.pathsep) if entry]
+    if system_dirs and _SYSTEM_PATH_DIRS.issuperset(system_dirs):
+        home = Path.home()
+        usual_dirs = [
+            home / ".local" / "bin",
+            home / ".cargo" / "bin",
+            Path("/opt/homebrew/bin"),
+            Path("/opt/homebrew/sbin"),
+            Path("/usr/local/bin"),
+        ]
+        present = [str(directory) for directory in usual_dirs if directory.is_dir()]
+        env["PATH"] = os.pathsep.join([*present, *system_dirs])
+    return env
+
+
+def _base_env(project: Project) -> Dict[str, str]:
+    env = _inherited_env()
     env.update(project.environmentVars)
     if project_framework(project) == "django" and project.settingsModule:
         env.setdefault("DJANGO_SETTINGS_MODULE", project.settingsModule)
@@ -338,9 +372,10 @@ def _ensure_uv_runtime(project: Project) -> CommandResult:
     if not uv_bin:
         return CommandResult(success=False, error="`uv` is not installed or not in PATH")
 
+    env = _inherited_env()
     if not python_path.exists():
         venv_path = python_path.parent.parent
-        create = _run_blocking([uv_bin, "venv", str(venv_path)], project_root)
+        create = _run_blocking([uv_bin, "venv", str(venv_path)], project_root, env)
         if not create.success:
             return create
 
@@ -350,6 +385,7 @@ def _ensure_uv_runtime(project: Project) -> CommandResult:
         install = _run_blocking(
             [uv_bin, "pip", "install", "--python", str(python_path), "-r", str(requirements)],
             project_root,
+            env,
         )
         if not install.success:
             return install
@@ -358,7 +394,7 @@ def _ensure_uv_runtime(project: Project) -> CommandResult:
         # dependencies into the DJAMP-managed venv instead of requirements.txt.
         # --inexact keeps packages DJAMP adds on top (e.g. auto-installed uvicorn)
         # from being uninstalled on the next sync.
-        sync_env = os.environ.copy()
+        sync_env = dict(env)
         sync_env["UV_PROJECT_ENVIRONMENT"] = str(python_path.parent.parent)
         install = _run_blocking([uv_bin, "sync", "--frozen", "--inexact"], project_root, sync_env)
         if not install.success:
@@ -549,6 +585,7 @@ def _ensure_server_package(project: Project) -> None:
             install = _run_blocking(
                 [uv_bin, "pip", "install", "--python", str(python_bin), package],
                 project_root,
+                _inherited_env(),
             )
             if install.success and importable():
                 return
