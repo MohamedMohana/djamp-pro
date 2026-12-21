@@ -37,6 +37,7 @@ npm run dev
 ```bash
 npm --prefix apps/desktop run lint
 npm --prefix apps/desktop run typecheck
+npm --prefix apps/desktop run test
 npm --prefix apps/desktop run build
 cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
 cargo check --manifest-path services/priv-helper/Cargo.toml

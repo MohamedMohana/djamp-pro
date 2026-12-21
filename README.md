@@ -228,6 +228,7 @@ Key files:
 # Validate
 npm --prefix apps/desktop run lint
 npm --prefix apps/desktop run typecheck
+npm --prefix apps/desktop run test
 cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
 services/controller/.venv/bin/python -m pytest services/controller/tests -q
 

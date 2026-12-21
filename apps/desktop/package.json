@@ -12,8 +12,9 @@
     "controller:freeze": "bash ../../scripts/build-controller.sh",
     "tauri:build": "npm run controller:freeze && tauri build",
     "tauri:build:debug": "npm run controller:freeze && tauri build --debug",
-    "lint": "eslint src --report-unused-disable-directives --max-warnings 0",
-    "typecheck": "tsc --noEmit"
+    "lint": "eslint src tests --report-unused-disable-directives --max-warnings 0",
+    "typecheck": "tsc --noEmit",
+    "test": "vite build --ssr tests/state.test.js --outDir .cache/tests --logLevel warn && node --test --test-timeout=20000 .cache/tests/state.test.js"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.10.1",
