@@ -1,0 +1,62 @@
+# Local services
+
+DJAMP PRO can run the databases your projects need: **PostgreSQL**, **MySQL**, and **Redis**. It works like the server list in MAMP PRO. Each service has its own port, data folder, and log, so it runs next to a database you already use and never touches it.
+
+PostgreSQL starts together with the first project that uses it. There is no screen for starting the others by hand yet.
+
+## Where the programs come from
+
+DJAMP PRO does not bundle databases and does not download them on its own. It runs what [Homebrew](https://brew.sh) installed:
+
+| Service | Install it with | Port |
+|---|---|---|
+| PostgreSQL, with pgvector for AI projects | `brew install postgresql@18 pgvector` | 54329 |
+| MySQL | `brew install mysql@8.4` | 33069 |
+| Redis | `brew install redis` | 6389 |
+
+If you already have one of them from Homebrew, in any version, there is nothing to install. You do not need `brew services` or `brew link`: DJAMP PRO starts its own server from the same programs, on its own port and with its own data.
+
+Homebrew builds pgvector for its newest PostgreSQL versions only. With an older version everything else works, but `CREATE EXTENSION vector` does not.
+
+Not used: Postgres.app, the installers from mysql.com, MariaDB, and the databases inside MAMP.
+
+## How to connect
+
+All of them listen on `127.0.0.1` only, so nothing outside your Mac can reach them.
+
+| Service | User | Password | Address |
+|---|---|---|---|
+| PostgreSQL | your macOS user name | none | `postgresql://<user>@127.0.0.1:54329/postgres` |
+| MySQL | `root` | none | `mysql://root@127.0.0.1:33069/` |
+| Redis | none | none | `redis://127.0.0.1:6389/0` |
+
+Because there is no password, every program on your Mac can connect. That is fine for development data, but do not keep anything confidential in them.
+
+A project that uses PostgreSQL gets its own user and database from its `.env`; see [Database behavior](../README.md#how-it-works).
+
+## Where the data is
+
+Everything is in DJAMP PRO's data folder, `~/Library/Application Support/DJAMP PRO/`:
+
+- `services/postgres`, `services/mysql`, `services/redis`: the databases
+- `logs/database/`: one log per service. A log that reaches 10 MB is renamed to `<service>.log.1`, and a new one begins.
+
+DJAMP PRO never deletes a data folder. To make a backup, quit DJAMP PRO and copy the folder.
+
+### Versions
+
+DJAMP PRO opens a PostgreSQL or MySQL data folder only with the version that created it, such as PostgreSQL 14 or MySQL 8.4. Updates within that version, such as 14.23 to 14.24, are fine. So:
+
+- The version that created your data stays in use, even after you install a newer one.
+- A second version gets a folder of its own, such as `services/postgres-18`, and starts empty.
+- If the version that created your data is no longer installed, DJAMP PRO says which one it needs instead of opening the data with another.
+
+### What is different from the defaults
+
+- PostgreSQL databases use UTF-8, whatever language your Mac is set to.
+- MySQL runs without a binary log and with a smaller redo log. An empty data folder takes about 120 MB instead of 190 MB. Your own `my.cnf` is not read.
+- Redis loads the search, JSON, time series, and Bloom filter modules that Homebrew installs with it. Its `redis.conf` is written again at every start, so changes to it are lost.
+
+## When something goes wrong
+
+See [Database service won't start](TROUBLESHOOTING.md#5-database-service-wont-start).

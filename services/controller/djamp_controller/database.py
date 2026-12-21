@@ -10,15 +10,11 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote_plus, urlparse
 
 from .domains import _join_marked_sections, _split_marked_sections
-from .models import (
-    MANAGED_MYSQL_PORT,
-    MANAGED_POSTGRES_PORT,
-    MANAGED_REDIS_PORT,
-    CommandResult,
-    Project,
-)
-from .paths import paths, service_log_path
-from .processes import SERVICE_PROCESSES, _is_port_open
+from .local_services.base import ServiceProblem
+from .local_services.catalog import MANAGER
+from .models import MANAGED_POSTGRES_PORT, CommandResult, Project
+from .paths import paths
+from .registry import read_registry
 from .subprocess_security import _find_allowed_executable, _run_blocking
 
 MANAGED_ENV_BEGIN = "# BEGIN DJAMP PRO MANAGED ENV"
@@ -195,106 +191,31 @@ def _hydrate_project_db_from_dotenv(project: Project) -> Project:
     return project
 
 
-def _service_binary(name: str) -> Optional[str]:
-    if name == "postgres":
-        return _find_allowed_executable("postgres", paths()["home"])
-    if name == "mysql":
-        return _find_allowed_executable("mysqld", paths()["home"])
-    if name == "redis":
-        return _find_allowed_executable("redis-server", paths()["home"])
-    return None
-
-
 async def _start_service(name: str) -> CommandResult:
-    if name in SERVICE_PROCESSES and SERVICE_PROCESSES[name][0].returncode is None:
-        return CommandResult(success=True, output=f"{name} already running")
-
-    if name == "postgres" and _is_port_open(MANAGED_POSTGRES_PORT):
-        return CommandResult(success=True, output="postgres already running")
-    if name == "mysql" and _is_port_open(MANAGED_MYSQL_PORT):
-        return CommandResult(success=True, output="mysql already running")
-    if name == "redis" and _is_port_open(MANAGED_REDIS_PORT):
-        return CommandResult(success=True, output="redis already running")
-
-    binary = _service_binary(name)
-    if not binary:
-        return CommandResult(success=False, error=f"{name} binary not found in PATH")
-
-    data_root = paths()["service_data"] / name
-    data_root.mkdir(parents=True, exist_ok=True)
-
-    if name == "postgres":
-        initdb = _find_allowed_executable("initdb", paths()["home"])
-        if not (data_root / "PG_VERSION").exists() and initdb:
-            init_result = _run_blocking(
-                [
-                    initdb,
-                    "-D",
-                    str(data_root),
-                    "--auth-local=trust",
-                    "--auth-host=trust",
-                ],
-                data_root,
-            )
-            if not init_result.success:
-                return init_result
-
-    # Open the log handle only after all preflight checks so failures above
-    # cannot leak a file descriptor; close it if spawning itself fails.
-    log_handle = open(service_log_path(name), "a", encoding="utf-8")
+    if name not in MANAGER.service_ids:
+        return CommandResult(success=False, error=f"Unknown service: {name}")
+    version = (await read_registry()).settings.serviceVersions.get(name, "")
     try:
-        if name == "postgres":
-            proc = await asyncio.create_subprocess_exec(
-                binary,
-                "-D",
-                str(data_root),
-                "-p",
-                str(MANAGED_POSTGRES_PORT),
-                "-h",
-                "127.0.0.1",
-                stdout=log_handle,
-                stderr=asyncio.subprocess.STDOUT,
-            )
-        elif name == "mysql":
-            proc = await asyncio.create_subprocess_exec(
-                binary,
-                "--datadir",
-                str(data_root),
-                f"--port={MANAGED_MYSQL_PORT}",
-                "--bind-address=127.0.0.1",
-                stdout=log_handle,
-                stderr=asyncio.subprocess.STDOUT,
-            )
-        else:
-            conf = data_root / "redis.conf"
-            conf.write_text(
-                "\n".join(["bind 127.0.0.1", f"port {MANAGED_REDIS_PORT}", f"dir {data_root}"]),
-                encoding="utf-8",
-            )
-            proc = await asyncio.create_subprocess_exec(
-                binary,
-                str(conf),
-                stdout=log_handle,
-                stderr=asyncio.subprocess.STDOUT,
-            )
-    except BaseException:
-        log_handle.close()
-        raise
-
-    SERVICE_PROCESSES[name] = (proc, log_handle)
-    return CommandResult(success=True, output=f"{name} started")
+        started = await asyncio.to_thread(MANAGER.start, name, version)
+    except ServiceProblem as problem:
+        return CommandResult(success=False, error=problem.message)
+    return CommandResult(success=True, output=f"{name} {'started' if started else 'already running'}")
 
 
 async def _stop_service(name: str) -> CommandResult:
-    if name not in SERVICE_PROCESSES:
-        return CommandResult(success=True, output=f"{name} already stopped")
+    if name not in MANAGER.service_ids:
+        return CommandResult(success=False, error=f"Unknown service: {name}")
+    try:
+        stopped = await asyncio.to_thread(MANAGER.stop, name)
+    except ServiceProblem as problem:
+        return CommandResult(success=False, error=problem.message)
+    return CommandResult(success=True, output=f"{name} {'stopped' if stopped else 'already stopped'}")
 
-    proc, handle = SERVICE_PROCESSES.pop(name)
-    if proc.returncode is None:
-        proc.terminate()
-        await proc.wait()
-    handle.close()
-    return CommandResult(success=True, output=f"{name} stopped")
+
+def _service_tool(service: str, name: str) -> Optional[str]:
+    """A client program such as `psql`, from the installation the service runs from.
+    One that is only installed on its own is used when there is no server."""
+    return MANAGER.program(service, name) or _find_allowed_executable(name, paths()["home"])
 
 
 def _validate_simple_identifier(value: str, label: str) -> str:
@@ -308,8 +229,8 @@ def _validate_simple_identifier(value: str, label: str) -> str:
 
 
 def _ensure_postgres_db_and_role(project: Project) -> CommandResult:
-    psql = _find_allowed_executable("psql", paths()["home"])
-    pg_isready = _find_allowed_executable("pg_isready", paths()["home"])
+    psql = _service_tool("postgres", "psql")
+    pg_isready = _service_tool("postgres", "pg_isready")
     if not psql or not pg_isready:
         return CommandResult(success=False, error="Postgres tools (psql/pg_isready) not found in PATH")
 
@@ -334,6 +255,9 @@ def _ensure_postgres_db_and_role(project: Project) -> CommandResult:
     )
     if not role_exists.success:
         return role_exists
+    # `-f -` reads the statement from stdin. As an argument the password would be visible
+    # to every program on the computer.
+    run_sql = [psql, "-h", "127.0.0.1", "-p", str(port), "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-f", "-"]
     password_sql = ""
     if project.database.password:
         pw = project.database.password.replace("'", "''")
@@ -341,40 +265,18 @@ def _ensure_postgres_db_and_role(project: Project) -> CommandResult:
 
     if role_exists.output.strip() != "1":
         role_create = _run_blocking(
-            [
-                psql,
-                "-h",
-                "127.0.0.1",
-                "-p",
-                str(port),
-                "-d",
-                "postgres",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-c",
-                f'CREATE ROLE "{db_user}" LOGIN{password_sql};',
-            ],
+            run_sql,
             paths()["home"],
+            input_text=f'CREATE ROLE "{db_user}" LOGIN{password_sql};',
         )
         if not role_create.success:
             return role_create
     elif password_sql:
         # Best-effort: align password with .env when provided.
         alter = _run_blocking(
-            [
-                psql,
-                "-h",
-                "127.0.0.1",
-                "-p",
-                str(port),
-                "-d",
-                "postgres",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-c",
-                f'ALTER ROLE "{db_user}" WITH{password_sql};',
-            ],
+            run_sql,
             paths()["home"],
+            input_text=f'ALTER ROLE "{db_user}" WITH{password_sql};',
         )
         if not alter.success:
             return alter
@@ -396,7 +298,7 @@ def _ensure_postgres_db_and_role(project: Project) -> CommandResult:
 
 
 def _run_postgres_query_text(project: Project, query: str) -> CommandResult:
-    psql = _find_allowed_executable("psql", paths()["home"])
+    psql = _service_tool("postgres", "psql")
     if not psql:
         return CommandResult(success=False, error="psql is not installed or not in PATH")
 

@@ -16,7 +16,7 @@ To run your projects you need a Python runtime for them, chosen per project:
 - `conda`, or
 - an interpreter you already have (system or custom path).
 
-Optional, depending on what you use: PostgreSQL client tools (`psql`, `pg_isready`) and the `code` command for VS Code.
+Optional, depending on what you use: PostgreSQL, MySQL, or Redis from Homebrew (see [Local services](SERVICES.md)) and the `code` command for VS Code.
 
 #### Where the app looks for tools
 
@@ -29,7 +29,7 @@ An app opened from Finder, the Dock, or Spotlight does not get the `PATH` your s
 
 It uses a tool only if the tool itself, not just a link to it, is in your home folder, `/opt`, `/usr/local/bin`, or one of macOS's own directories. The `psql` inside Postgres.app, for example, is not used.
 
-Homebrew does not link every formula into `/opt/homebrew/bin`, and its current PostgreSQL versions are among those it leaves out. Link yours once, for example with `brew link postgresql@17`.
+Homebrew does not link every formula into `/opt/homebrew/bin`. For PostgreSQL, MySQL, and Redis that does not matter, because DJAMP PRO looks for them in Homebrew's own folders first.
 
 When the app is opened this way, your projects get `~/.local/bin`, `~/.cargo/bin`, Homebrew's directories, and `/usr/local/bin` on their `PATH`, in that order and ahead of macOS's own. The **System** runtime starts a project with the first `python3` in these directories, and with Apple's only if they have none.
 

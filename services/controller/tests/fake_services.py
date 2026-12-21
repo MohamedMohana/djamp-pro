@@ -1,0 +1,232 @@
+"""Stand-ins for Homebrew and the database programs it installs.
+
+Small scripts with the real names, in a folder laid out like Homebrew's. The tests
+need neither the network nor a database this way, and still run what the app runs:
+processes, ports, signals and files.
+
+A script changes its behaviour when a file of a certain name lies next to it, so a
+test can hold a server at a certain point instead of guessing how long to wait:
+
+- `broken`      every call fails with the text in the file
+- `crash`       the server prints the text in the file and ends
+- `hold-start`  the server does not listen yet
+- `hold-stop`   the server got its signal, but is not done yet
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import sys
+from pathlib import Path
+from typing import Any, Dict, List
+
+# The first file written for each script. macOS checks every new program for almost
+# half a second before it runs, so further copies are links to one it already knows.
+_WRITTEN: Dict[str, Path] = {}
+
+_COMMON = """#!{python} -IS
+import os, signal, socket, sys, time
+
+args = sys.argv[1:]
+here = os.path.dirname(os.path.abspath(__file__))
+
+def note(name):
+    try:
+        with open(os.path.join(here, name)) as file:
+            return file.read()
+    except FileNotFoundError:
+        return None
+
+if note("broken") is not None:
+    sys.exit(note("broken"))
+if args == ["--version"]:
+    print({version_output!r})
+    sys.exit()
+
+def option(name):
+    if name in args:
+        return args[args.index(name) + 1]
+    return next(arg.split("=", 1)[1] for arg in args if arg.startswith(name + "="))
+
+def serve(host, port, answer):
+    if note("crash") is not None:
+        sys.exit(note("crash"))
+    received = []
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, lambda number, frame: received.append(number))
+    while note("hold-start") is not None and not received:
+        time.sleep(0.01)
+    server = socket.socket()
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind((host, int(port)))
+    server.listen()
+    server.settimeout(0.01)
+    while not received:
+        try:
+            client, _ = server.accept()
+        except OSError:
+            continue
+        with client:
+            client.settimeout(1)
+            try:
+                answer(client)
+            except OSError:
+                pass
+    server.close()
+    while note("hold-stop") is not None:
+        time.sleep(0.01)
+    print("stopped by", signal.Signals(received[0]).name, flush=True)
+"""
+
+_SCRIPTS: Dict[str, str] = {
+    "postgres": """
+folder = option("-D")
+with open(os.path.join(folder, "PG_VERSION")) as file:
+    if file.read().strip() != {series!r}:
+        sys.exit("FATAL:  database files are incompatible with server")
+os.chdir(folder)
+serve(option("-h"), option("-p"), lambda client: None)
+""",
+    "initdb": """
+folder = option("-D")
+with open(os.path.join(folder, "PG_VERSION"), "w") as file:
+    file.write({series!r} + "\\n")
+if note("initdb-fails") is not None:
+    sys.exit(note("initdb-fails"))
+""",
+    "pg_isready": """
+try:
+    socket.create_connection((option("-h"), int(option("-p"))), timeout=1).close()
+except OSError:
+    sys.exit(2)
+""",
+    "pg_config": """
+print(os.path.join(os.path.dirname(here), "share"))
+""",
+    # Answers "no such role" and "no such database", and keeps what it was asked.
+    "psql": """
+import json
+with open(os.path.join(here, "psql-calls"), "a") as file:
+    file.write(json.dumps({{"args": args, "stdin": sys.stdin.read()}}) + "\\n")
+""",
+    "mysqld": """
+folder = option("--datadir")
+if "--initialize-insecure" in args:
+    with open(os.path.join(folder, "mysql.ibd"), "w"):
+        pass
+    with open(os.path.join(folder, "mysql_upgrade_history"), "w") as file:
+        file.write('{{"upgrade_history": [{{"version": "{version}"}}]}}')
+    sys.exit()
+os.chdir(folder)
+serve(option("--bind-address"), option("--port"), lambda client: client.sendall(b"J\\0\\0\\0\\x0a8"))
+""",
+    "redis-server": """
+settings = {{}}
+with open(args[0]) as file:
+    for line in file:
+        name, _, value = line.strip().partition(" ")
+        settings[name] = value
+os.chdir(settings["dir"].strip('"'))
+serve(settings["bind"], settings["port"], lambda c: c.recv(6) == b"PING\\r\\n" and c.sendall(b"+PONG\\r\\n"))
+""",
+}
+
+_BREW = """#!{python} -IS
+import json, os, signal, sys, time
+
+prefix = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+settings = {{key: value for key, value in os.environ.items() if key.startswith("HOMEBREW")}}
+with open(os.path.join(prefix, "brew-calls"), "a") as file:
+    file.write(json.dumps({{"args": sys.argv[1:], "settings": settings}}) + "\\n")
+names = [arg for arg in sys.argv[2:] if not arg.startswith("-")]
+print("==> Fetching", ", ".join(names), flush=True)
+try:
+    while os.path.exists(os.path.join(prefix, "bin", "hold-install")):
+        time.sleep(0.01)
+except KeyboardInterrupt:
+    sys.exit(130)
+for name in names:
+    ready = os.path.join(prefix, "available", name)
+    if not os.path.isdir(ready):
+        print("==> Some advice")
+        sys.exit("Error: No available formula with the name \\"" + name + "\\".")
+    os.rename(ready, os.path.join(prefix, "opt", name))
+    print("==> Pouring", name)
+"""
+
+_PROGRAMS = {
+    "postgres": ("postgres", "initdb", "pg_isready", "pg_config", "psql"),
+    "mysql": ("mysqld",),
+    "redis": ("redis-server",),
+}
+
+_VERSION_OUTPUT = {
+    "postgres": "postgres (PostgreSQL) {version} (Homebrew)",
+    "mysql": "/opt/homebrew/bin/mysqld  Ver {version} for macos26.7 on arm64 (Homebrew)",
+    "redis": "Redis server v={version} sha=00000000:0 malloc=libc bits=64 build=1",
+}
+
+
+class FakeHomebrew:
+    def __init__(self, prefix: Path) -> None:
+        self.prefix = prefix
+        (prefix / "opt").mkdir(parents=True)
+        (prefix / "available").mkdir()
+        self._write(prefix / "bin" / "brew", _BREW.format(python=sys.executable))
+
+    def add(self, keg: str, service: str, version: str, where: str = "opt") -> Path:
+        """Install a service, or with `where="available"` let `brew install` do it.
+        Returns the folder with its programs."""
+        folder = self.prefix / where / keg / "bin"
+        series = version.split(".")[0]
+        for program in _PROGRAMS[service]:
+            text = _COMMON.format(
+                python=sys.executable,
+                version_output=_VERSION_OUTPUT[service].format(version=version),
+            ) + _SCRIPTS[program].format(version=version, series=series)
+            self._write(folder / program, text)
+        return folder
+
+    def add_pgvector(self, programs: Path, version: str = "1.0.0") -> None:
+        control = programs.parent / "share" / "extension" / "vector.control"
+        control.parent.mkdir(parents=True)
+        control.write_text(f"comment = 'vectors'\ndefault_version = '{version}'\n")
+
+    def release(self) -> None:
+        """Let every server and install that is being held continue."""
+        for held in self.prefix.glob("**/hold-*"):
+            held.unlink()
+
+    @property
+    def calls(self) -> List[Dict[str, Any]]:
+        return read_calls(self.prefix / "brew-calls")
+
+    @staticmethod
+    def _write(path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(_WRITTEN[text], path)
+        except (KeyError, FileNotFoundError):
+            path.write_text(text, encoding="utf-8")
+            path.chmod(0o755)
+            _WRITTEN[text] = path
+
+
+def read_calls(path: Path) -> List[Dict[str, Any]]:
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+def is_listening(port: int) -> bool:
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        return probe.connect_ex(("127.0.0.1", port)) == 0
