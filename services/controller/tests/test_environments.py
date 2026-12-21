@@ -242,6 +242,22 @@ def test_versions_from_conda_are_followed_as_closely_as_possible(build, uv: Fake
     assert any("xz" in line for line in build.log)
 
 
+def test_private_packages_in_a_conda_export_are_not_replaced_by_strangers(build, uv: FakeUv) -> None:
+    # conda marks everything pip installed as `pypi`, also what came from a folder.
+    (build.root / "requirements.txt").write_text("django=4.2.16=py310_0\nacme-billing=1.0=pypi_0\n")
+    asked = []
+
+    def refuse(arguments: List[str]) -> Optional[str]:
+        asked.append(_lines(arguments[2]))
+        return "no version of acme-billing==1.0" if any("acme" in line for line in asked[-1]) else None
+
+    uv.refuse = refuse
+    assert build().packages == 1
+    assert {line for lines in asked for line in lines if "acme" in line} == {"acme-billing==1.0"}
+    assert not any("acme" in requirement for requirement in uv.requested)
+    assert any("Left out" in line and "acme-billing" in line for line in build.log)
+
+
 # --- a project that declares nothing --------------------------------------------
 
 

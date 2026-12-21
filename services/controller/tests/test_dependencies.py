@@ -232,6 +232,9 @@ def test_python_hints(tmp_path: Path, files: dict, version: str, allowed: str) -
         (PythonHint(), "==99.0", ["3.11", "3.12", "3.10"]),
         (PythonHint(allowed=">=3.13"), None, ["3.13", "3.14", "3.15"]),
         (PythonHint(version="3.9.18"), None, ["3.9.18", "3.9", "3.11"]),
+        # An outdated Dockerfile does not overrule what the project requires.
+        (PythonHint(version="3.8", allowed=">=3.10"), None, ["3.11", "3.12", "3.10"]),
+        (PythonHint(version="3.8"), ">=5.2", ["3.11", "3.12", "3.10"]),
     ],
 )
 def test_python_candidates(hint: PythonHint, django: str, expected: list) -> None:

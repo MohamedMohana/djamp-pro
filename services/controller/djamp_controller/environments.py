@@ -215,9 +215,14 @@ class EnvironmentBuilder:
         if declaration.skipped:
             self.log(f"Left out, because these conda packages are not known on PyPI: {', '.join(declaration.skipped)}")
         if versions:
-            settled = not self.python.exists() and self._install_closest(versions, versions, set(versions), candidates)
-            if not settled:
-                lines += [_at_least(name, version) for name, version in versions.items()]
+            left_out = None
+            if not self.python.exists():
+                left_out = self._follow(versions, versions, set(versions), candidates)
+            if left_out is None:
+                left_out = set(versions) - set(_KNOWN_BY_NAME)
+                lines += [_at_least(name, version) for name, version in versions.items() if name not in left_out]
+            if left_out:
+                self.log(f"Left out, because PyPI does not have the version conda had: {', '.join(sorted(left_out))}")
 
         if not self.python.exists():
             sources = [*map(str, declaration.files), *self._listed(lines)]
@@ -270,27 +275,17 @@ class EnvironmentBuilder:
     def _install_like(self, installed: InstalledPackages, code: CodeNeeds) -> bool:
         """Install what the code uses at the versions of an environment it already ran in."""
         versions: Dict[str, str] = {}
-        exact: Dict[str, str] = {}
         rest: Set[str] = set()
         for module in sorted({installed.counterpart(module) for module in code.modules}):
             package = installed.providers.get(module, "")
             version = installed.versions.get(package, "").partition("+")[0]
-            known = known_requirement(module)
-            if module == "psycopg2":
+            if version and package not in installed.foreign:
                 # psycopg2 itself has to be compiled; the -binary package is the same code.
-                package = "psycopg2-binary"
-            if version and package in _KNOWN_BY_NAME:
-                versions[package] = version
-            elif version and package not in installed.foreign:
-                # Not a package DJAMP PRO knows. Only the very version that was
-                # installed tells it apart from a stranger's package of that name.
-                exact[package] = version
-            elif known:
-                rest.add(module)
+                versions["psycopg2-binary" if module == "psycopg2" else package] = version
             else:
-                self.result.notRecognized.append(module)
+                rest.add(module)
 
-        self.result.added += [*versions, *exact]
+        self.result.added += versions
         if "setuptools" in installed.versions:
             # Older packages import pkg_resources without saying so. conda and
             # `python -m venv` always install setuptools; uv does not.
@@ -298,15 +293,14 @@ class EnvironmentBuilder:
         django = SpecifierSet(f"=={versions['django']}") if "django" in versions else None
         newer = python_candidates(PythonHint(), django, installed.python, upward=True)
         candidates = list(dict.fromkeys([installed.python, *newer]))[:5]
-        compiled = installed.compiled() | {"psycopg2-binary"}
         self._origin = installed
-        if not self._install_closest({**versions, **exact}, installed.versions, compiled, candidates, list(exact)):
-            if not exact or not self._install_closest(versions, installed.versions, compiled, candidates):
-                self._origin = None
-                self.result.added, self.result.notRecognized = [], []
-                return False
-            self.result.notRecognized += [module for module in code.modules if installed.providers.get(module) in exact]
-            self.result.added = [name for name in self.result.added if name not in exact]
+        left_out = self._follow(versions, installed.versions, installed.compiled() | {"psycopg2-binary"}, candidates)
+        if left_out is None:
+            self._origin = None
+            self.result.added = []
+            return False
+        self.result.added = [name for name in self.result.added if name not in left_out]
+        self.result.notRecognized += [module for module in code.modules if installed.providers.get(module) in left_out]
         self._add(self._requirements_for(rest))
         return True
 
@@ -424,20 +418,30 @@ class EnvironmentBuilder:
             found |= named
         return found
 
+    def _follow(
+        self, versions: Dict[str, str], preferences: Dict[str, str], compiled: Set[str], candidates: Sequence[str]
+    ) -> Optional[Set[str]]:
+        """Install packages at the versions of another environment, or as close to them as possible.
+
+        Returns the packages that had to be left out, or None when it cannot be done.
+        """
+        if self._install_closest(versions, preferences, compiled, candidates):
+            return set()
+        unknown = set(versions) - set(_KNOWN_BY_NAME)
+        known = {name: version for name, version in versions.items() if name not in unknown}
+        if unknown and known and self._install_closest(known, preferences, compiled, candidates):
+            return unknown
+        return None
+
     def _install_closest(
-        self,
-        versions: Dict[str, str],
-        preferences: Dict[str, str],
-        compiled: Set[str],
-        candidates: Sequence[str],
-        exact: Sequence[str] = (),
+        self, versions: Dict[str, str], preferences: Dict[str, str], compiled: Set[str], candidates: Sequence[str]
     ) -> bool:
         """Install these versions, or the closest newer ones where PyPI has no prebuilt copy.
 
         conda builds many packages that PyPI only offers as source, so asking for
         exactly the same versions tends to end in a failed compilation.
         """
-        wanted = self._listed([_at_least(name, version, name in exact) for name, version in sorted(versions.items())])
+        wanted = self._listed([_at_least(name, version) for name, version in sorted(versions.items())])
         if self.python.exists():
             candidates = [self._python_version()]
         for candidate in candidates:
@@ -550,10 +554,12 @@ class EnvironmentBuilder:
         self._write("state.json", [json.dumps(record, indent=2)])
 
 
-def _at_least(name: str, version: str, exact: bool = False) -> str:
-    if exact:
+def _at_least(name: str, version: str) -> str:
+    if name not in _KNOWN_BY_NAME:
+        # Not a package DJAMP PRO knows. Only the very version that was installed
+        # tells it apart from a stranger's package of the same name.
         return f"{name}=={version}"
-    known = Requirement(_KNOWN_BY_NAME.get(name, name))
+    known = Requirement(_KNOWN_BY_NAME[name])
     package = f"{known.name}[{','.join(sorted(known.extras))}]" if known.extras else known.name
     if name == "django":
         # Never to another series: that is the project's decision.

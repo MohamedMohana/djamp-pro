@@ -50,8 +50,8 @@ class Declaration:
     requirements: List[str] = field(default_factory=list)
     # The versions a lock file settled on.
     constraints: List[str] = field(default_factory=list)
-    # Exact versions conda had, by PyPI name; "" when the file does not say. conda
-    # builds packages that PyPI only has as source, so these cannot be demanded.
+    # Versions conda had, by PyPI name; "" when the file does not say. conda builds
+    # packages that PyPI only has as source, so these cannot simply be demanded.
     conda: Dict[str, str] = field(default_factory=dict)
     # conda packages that are not known to be on PyPI: system libraries, mostly.
     skipped: List[str] = field(default_factory=list)
@@ -635,7 +635,9 @@ def python_candidates(
     if hint.version:
         # The exact patch release may not exist for this system; its series will do.
         exact = [hint.version, ".".join(hint.version.split(".")[:2])]
-        versions = list(dict.fromkeys([*exact, *versions]))
+        # A Dockerfile, say, can be out of date and contradict the rest.
+        fits = int(exact[1].split(".")[1]) in fitting
+        versions = list(dict.fromkeys([*exact, *versions] if fits else [*versions, *exact]))
     return versions
 
 
