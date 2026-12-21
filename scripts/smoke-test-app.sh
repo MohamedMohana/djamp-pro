@@ -182,13 +182,15 @@ esac
 
 # The controller that answered must be the one inside this app, started by it,
 # not something the build machine happened to have lying around.
-controller_pid="$(listener_pids)"
-[[ "$controller_pid" =~ ^[0-9]+$ ]] || fail "expected one listener on port $PORT, found: ${controller_pid:-none}"
-controller_path="$(ps -o comm= -p "$controller_pid")"
-controller_parent="$(ps -o ppid= -p "$controller_pid" | tr -d ' ')"
+listener="$(listener_pids)"
+[[ "$listener" =~ ^[0-9]+$ ]] || fail "expected one listener on port $PORT, found: ${listener:-none}"
+controller_path="$(ps -o comm= -p "$listener")"
+controller_parent="$(ps -o ppid= -p "$listener" | tr -d ' ')"
 if [[ "$controller_path" != "$bundled_controller" ]]; then
   fail "port $PORT is served by '$controller_path', not by the app's own '$bundled_controller'"
 fi
+# cleanup() kills this process, so set it only now that it is known to be ours.
+controller_pid="$listener"
 if [[ "$controller_parent" != "$app_pid" ]]; then
   fail "the controller (pid $controller_pid) was started by pid $controller_parent, not by the app (pid $app_pid)"
 fi
