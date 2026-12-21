@@ -13,7 +13,7 @@ DJAMP PRO does not bundle databases and does not download them on its own. It ru
 | PostgreSQL, with pgvector for AI projects | `brew install postgresql@18 pgvector` | 54329 | 250 MB |
 | MySQL | `brew install mysql@8.4` | 33069 | 460 MB |
 | Redis | `brew install redis` | 6389 | 60 MB |
-| Qdrant | a recipe from DJAMP PRO, see [below](#qdrant-and-chroma) | 6343, and 6344 for gRPC | 120 MB |
+| Qdrant | a recipe from DJAMP PRO, see [below](#qdrant-and-chroma) | 6343, and 6344 for gRPC | 95 MB |
 | Chroma | a recipe from DJAMP PRO, see [below](#qdrant-and-chroma) | 18000 | 60 MB |
 | OpenSearch | `brew install opensearch` | 9210, and 9310 for internal use | 840 MB |
 

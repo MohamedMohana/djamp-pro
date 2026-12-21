@@ -56,7 +56,7 @@ class QdrantService(LocalService):
     kegs = ("qdrant",)
     formulas = (f"{OWN_TAP}/qdrant",)
     recipe = _RECIPE
-    size = Size(download=40, disk=120)
+    size = Size(download=40, disk=95)
     # It waits up to 30 seconds for clients that are still connected.
     stop_timeout = 40.0
 
