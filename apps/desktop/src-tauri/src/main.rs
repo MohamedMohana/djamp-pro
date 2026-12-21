@@ -3,13 +3,18 @@
 mod commands;
 mod sidecar;
 
+use tauri::Manager;
+
 #[tokio::main]
 async fn main() {
     let context = tauri::generate_context!();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .setup(|_app| {
+        .setup(|app| {
+            // A packaged app runs the controller shipped in its own bundle,
+            // which it finds through the resource directory.
+            sidecar::set_resource_dir(app.path().resource_dir().ok());
             tauri::async_runtime::spawn(async {
                 if let Err(err) = sidecar::ensure_sidecar_started().await {
                     eprintln!("failed to start sidecar: {err}");

@@ -68,7 +68,11 @@ Point it at a project folder and it detects the framework — `manage.py` + sett
 
 ### Recommended: download the app (macOS)
 
-Grab the latest signed build from the **[Releases page](https://github.com/MohamedMohana/djamp-pro/releases/latest)** — download the `.dmg`, drag DJAMP PRO to Applications, and launch it. Every release ships a `SHA256SUMS.txt` so you can verify the download.
+Grab the latest build from the **[Releases page](https://github.com/MohamedMohana/djamp-pro/releases/latest)** — download the `.dmg`, drag DJAMP PRO to Applications, and launch it. Every release ships a `SHA256SUMS.txt` so you can verify the download.
+
+**Requirements:** macOS 13+ on Apple Silicon. The app includes its own controller, so it starts without Python, Node.js, or Rust installed. To run projects you still need a Python runtime for them — [`uv`](https://github.com/astral-sh/uv) (recommended), `conda`, or an existing interpreter.
+
+The app is **not signed with an Apple Developer ID and not notarized** yet, so macOS blocks it the first time you open it. [`docs/INSTALL_MACOS.md`](docs/INSTALL_MACOS.md) explains how to verify the download and open it.
 
 > Platform focus is **macOS (Apple Silicon)** today. Windows and Linux support are on the roadmap.
 
@@ -228,7 +232,7 @@ npm --prefix apps/desktop run build
 npm --prefix apps/desktop run tauri:build
 ```
 
-Installer artifacts are produced under the Tauri target bundle directories. Full details in [`docs/BUILD.md`](docs/BUILD.md).
+`tauri:build` first freezes the controller into a self-contained program (this needs Python 3.10+ on the build machine) and bundles it into the app. Installer artifacts are produced under the Tauri target bundle directories. Full details in [`docs/BUILD.md`](docs/BUILD.md).
 
 </details>
 
@@ -275,7 +279,7 @@ More in [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) and [`docs/FAQs.md`
 
 - Windows and Linux parity are in progress (macOS-first today).
 - Web DB admin is PostgreSQL-focused; full phpMyAdmin parity isn't a goal for Postgres mode.
-- Installer signing/notarization hardening is ongoing.
+- The macOS build is not signed with an Apple Developer ID or notarized yet; see [`docs/INSTALL_MACOS.md`](docs/INSTALL_MACOS.md) for what that means on first launch.
 
 Releases follow semantic tags (`vMAJOR.MINOR.PATCH`); see the [Releases page](https://github.com/MohamedMohana/djamp-pro/releases) for notes.
 
@@ -284,7 +288,7 @@ Releases follow semantic tags (`vMAJOR.MINOR.PATCH`); see the [Releases page](ht
 | Guide | What it covers |
 |---|---|
 | [Quickstart (5 min)](docs/QUICKSTART_5_MIN.md) | Fastest path from clone to a running project |
-| [macOS install](docs/INSTALL_MACOS.md) | Requirements and setup on macOS |
+| [macOS install](docs/INSTALL_MACOS.md) | Requirements, first launch, and setup on macOS |
 | [Architecture](docs/ARCHITECTURE.md) | How the desktop app, sidecar, and helper fit together |
 | [Build](docs/BUILD.md) | Building and packaging installers |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) · [FAQ](docs/FAQs.md) | Fixes and common questions |

@@ -46,13 +46,45 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      # The controller is frozen with this interpreter and shipped inside the
+      # app, so users need no Python. Keep it on a version CI tests against.
+      - name: Setup Python
+        id: python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
       - name: Install dependencies
         run: |
           npm ci
           npm --prefix apps/desktop ci
 
+      # Freezes the controller (scripts/build-controller.sh), then bundles it
+      # into the app.
       - name: Build app bundle
+        env:
+          DJAMP_BUILD_PYTHON: ${{ steps.python.outputs.python-path }}
         run: npm --prefix apps/desktop run tauri:build
+
+      # Runs for tags and for manual dry runs alike, before anything is
+      # uploaded or published: a build whose app cannot start its controller
+      # must fail here. On a tag, the version the controller reports must also
+      # be the version being released.
+      - name: Verify the packaged app starts its controller
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")"
+          if [[ "${GITHUB_REF}" == refs/tags/* && "v${version}" != "${GITHUB_REF_NAME}" ]]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match the app version ${version}."
+            exit 1
+          fi
+          shopt -s nullglob
+          dmgs=(apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg)
+          if [[ ${#dmgs[@]} -ne 1 ]]; then
+            echo "Expected exactly one DMG, found ${#dmgs[@]}."
+            exit 1
+          fi
+          scripts/smoke-test-app.sh "${dmgs[0]}" "${version}"
 
       - name: Create checksums
         run: |
