@@ -24,7 +24,7 @@ Use elevated run for host/trust operations.
 ## 3) HTTPS cert trusted issues
 
 - Ensure root CA exists under app data cert directory.
-- Re-run CA install action from settings.
+- Install it again with **Settings → Root Certificate → Install Root CA**.
 - Restart browser after trust changes.
 - Public-domain overrides may still fail due HSTS/policy.
 

@@ -26,10 +26,12 @@ Python Controller Sidecar (services/controller)
 
 ### 1) Desktop UI (`apps/desktop/src`)
 
-- Project list/details and action buttons
-- Add project flow (detects Django path)
-- Settings and utility actions
+- One window: a toolbar (Start/Stop and the ways to open a project), a sidebar (projects and services), and the selected project's settings in tabs
+- Add project flow (recognizes the framework in the chosen folder)
+- App settings: proxy, domains, helper, root certificate, theme, language
+- `src/state` holds one store for projects and one for services. Each asks the controller again when its last answer is in, so calls never overlap, and turns the answers into the states the window shows
 - Calls Tauri commands from `src/services/api.ts`
+- In a plain browser (`npm --prefix apps/desktop run dev`), `src/services/mock.ts` stands in for the host. `?mock=` in the address selects states that are hard to reach for real, such as `?mock=start-fails,no-helper`
 
 ### 2) Tauri host (`apps/desktop/src-tauri`)
 
