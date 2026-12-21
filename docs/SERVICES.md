@@ -58,7 +58,7 @@ All of them listen on `127.0.0.1` only, so nothing outside your Mac can reach th
 | Chroma | none | none | `http://127.0.0.1:18000` |
 | OpenSearch | none | none | `http://127.0.0.1:9210` |
 
-Because there is no password, every program on your Mac can connect. That is fine for development data, but do not keep anything confidential in them. Qdrant and Chroma can be opened in a browser, but neither lets other websites read its data (CORS is off).
+Because there is no password, every program on your Mac can connect. That is fine for development data, but do not keep anything confidential in them. Qdrant, Chroma and OpenSearch can be opened in a browser, but none of them lets other websites read its data (CORS is off).
 
 In Python, Qdrant and Chroma look like this:
 

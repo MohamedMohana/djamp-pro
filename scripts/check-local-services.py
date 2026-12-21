@@ -176,6 +176,21 @@ QUESTIONS: dict[str, Questions] = {
 }
 
 
+# Where the services that a browser can talk to show what was stored.
+DATA_PAGES: dict[str, Callable[[dict[str, Any]], str]] = {
+    "qdrant": lambda status: f"{status['connection']['url']}/collections/notes",
+    "chroma": lambda status: f"{chroma_collections(status)}/notes",
+    "opensearch": lambda status: f"{status['connection']['url']}/notes/_search",
+}
+
+
+def is_open_to_websites(url: str) -> bool:
+    """Whether a browser would let any website read this page."""
+    request = urllib.request.Request(url, headers={"Origin": "https://example.com"})
+    with urllib.request.urlopen(request, timeout=30) as answer:
+        return "Access-Control-Allow-Origin" in answer.headers
+
+
 # The controller
 
 
@@ -295,6 +310,8 @@ def check(controller: Controller, service: str, may_install: bool) -> dict[str, 
     QUESTIONS[service].store(status)
     expect_text(service, status, "after storing")
     row["Answered"] = "yes"
+    if service in DATA_PAGES and is_open_to_websites(DATA_PAGES[service](status)):
+        raise Failure("any website can read its data")
 
     began = time.monotonic()
     controller.call("POST", f"/{service}/stop")
