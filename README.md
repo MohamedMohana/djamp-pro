@@ -232,7 +232,7 @@ npm --prefix apps/desktop run build
 npm --prefix apps/desktop run tauri:build
 ```
 
-`tauri:build` first freezes the controller into a self-contained program (this needs Python 3.10+ on the build machine) and bundles it into the app. Installer artifacts are produced under the Tauri target bundle directories. Full details in [`docs/BUILD.md`](docs/BUILD.md).
+`tauri:build` first freezes the controller into a self-contained program (this needs Python 3.10+ on the build machine) and builds the privileged helper, then bundles both into the app. Installer artifacts are produced under the Tauri target bundle directories. Full details in [`docs/BUILD.md`](docs/BUILD.md).
 
 </details>
 

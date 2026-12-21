@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Check that a packaged DJAMP PRO app can start its own controller.
+# Check that a packaged DJAMP PRO app can start its own controller and carries
+# the DJAMP Helper it installs.
 #
 #   scripts/smoke-test-app.sh <DJAMP PRO.dmg | DJAMP PRO.app> [expected-version]
 #
@@ -11,8 +12,12 @@
 #
 #   1. http://127.0.0.1:8765/health reports the expected version,
 #   2. the process listening on that port is the controller inside the app
-#      under test, started by that app, and
-#   3. the controller shuts down once the app is gone.
+#      under test, started by that app,
+#   3. the app contains a DJAMP Helper that can run on the same Macs, and the
+#      controller names that copy as the one "Install Helper" would use, and
+#   4. the controller shuts down once the app is gone.
+#
+# The helper is only inspected. It is never run or installed.
 #
 # The release workflow runs this before publishing. macOS only.
 
@@ -21,6 +26,7 @@ set -euo pipefail
 PORT=8765
 HEALTH_URL="http://127.0.0.1:${PORT}/health"
 OPENAPI_URL="http://127.0.0.1:${PORT}/openapi.json"
+HELPER_STATUS_URL="http://127.0.0.1:${PORT}/api/helper/status"
 HELPER_SOCKET="/var/run/djamp-pro/helper.sock"
 START_TIMEOUT_SECONDS="${DJAMP_SMOKE_START_TIMEOUT:-90}"
 STOP_TIMEOUT_SECONDS="${DJAMP_SMOKE_STOP_TIMEOUT:-30}"
@@ -113,6 +119,7 @@ executable_name="$(plutil -extract CFBundleExecutable raw "$info_plist")"
 bundle_version="$(plutil -extract CFBundleShortVersionString raw "$info_plist")"
 app_binary="$app/Contents/MacOS/$executable_name"
 bundled_controller="$app/Contents/Resources/controller/djamp-controller"
+bundled_helper="$app/Contents/Resources/helper/djamp-priv-helper"
 
 [[ -x "$app_binary" ]] || fail "app executable is missing or not executable: $app_binary"
 [[ -n "$expected_version" ]] || expected_version="$bundle_version"
@@ -121,6 +128,18 @@ if [[ "$bundle_version" != "$expected_version" ]]; then
 fi
 
 echo "App under test: $app (version $bundle_version)"
+
+# Users have no Rust toolchain, so "Install Helper" depends on this file.
+[[ -f "$bundled_helper" && ! -L "$bundled_helper" ]] || fail "the app does not contain the DJAMP Helper: $bundled_helper"
+[[ -x "$bundled_helper" ]] || fail "the DJAMP Helper in the app is not executable: $bundled_helper"
+app_format="$(file -b "$app_binary")"
+helper_format="$(file -b "$bundled_helper")"
+if [[ "$helper_format" != "$app_format" ]]; then
+  fail "the DJAMP Helper is '$helper_format', but the app is '$app_format'"
+fi
+# Apple Silicon refuses to run code whose signature is missing or broken.
+codesign --verify --strict "$bundled_helper" || fail "the DJAMP Helper in the app has no valid code signature"
+echo "DJAMP Helper: $helper_format, sha256 $(shasum -a 256 "$bundled_helper" | cut -d' ' -f1)"
 
 djamp_home="$work_dir/home"
 mkdir -p "$djamp_home"
@@ -184,6 +203,15 @@ for route in '/api/databases/{project_id}/admin-url' '/api/databases/{project_id
   esac
 done
 
+# The controller has to find the helper from where it runs, so ask it.
+helper_status="$(curl -fsS --max-time 10 "$HELPER_STATUS_URL")"
+reported_helper="$(printf '%s' "$helper_status" | plutil -extract bundledHelperPath raw -o - - 2>/dev/null)" \
+  || fail "the controller does not know of a helper to install: $helper_status"
+if [[ "$reported_helper" != "$bundled_helper" ]]; then
+  fail "the controller would install '$reported_helper', not the app's own '$bundled_helper'"
+fi
+echo "Install Helper would use: $reported_helper"
+
 # Take the app away the hard way; the controller must notice and exit.
 kill -TERM "$app_pid" 2>/dev/null || true
 stopped_at=$SECONDS
@@ -197,4 +225,4 @@ app_pid=""
 controller_pid=""
 echo "Controller exited $((SECONDS - stopped_at))s after the app was terminated; port $PORT is free"
 
-echo "PASS: the packaged app starts its own controller, version $expected_version"
+echo "PASS: the packaged app starts its own controller, version $expected_version, and carries its helper"

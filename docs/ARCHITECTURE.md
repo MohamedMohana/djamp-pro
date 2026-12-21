@@ -52,8 +52,10 @@ Python Controller Sidecar (services/controller)
 
 ### 4) Privileged helper (`services/priv-helper`)
 
-- Rust CLI for managed hosts-block writes/clear
-- Designed to be invoked under elevation when required
+- Rust program that writes the managed block in `/etc/hosts` and forwards ports 80/443 to the proxy ports
+- Runs as `root` under launchd (`com.djamp.pro.helperd`) once the user installs it from Settings; the controller talks to it over a UNIX socket
+- A packaged app ships it prebuilt in `Contents/Resources/helper/`; a checkout builds it with `cargo` when it is installed
+- Installing asks for an administrator password. The approved command contains the SHA-256 of each file, and `root` installs only its own copies, after checking them against those values
 
 ## Data model
 

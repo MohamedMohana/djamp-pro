@@ -19,7 +19,7 @@ Expected when app is not elevated.
 - macOS hosts path: `/etc/hosts`
 - Windows hosts path: `C:\Windows\System32\drivers\etc\hosts`
 
-Use elevated run for host/trust operations.
+On macOS, install the DJAMP Helper from **Settings** (see [`INSTALL_MACOS.md`](INSTALL_MACOS.md#install-the-djamp-helper)). DJAMP PRO then updates the file without further prompts. Elsewhere, use an elevated run for host/trust operations.
 
 ## 3) HTTPS cert trusted issues
 

@@ -39,6 +39,7 @@ from .models import (  # noqa: F401 -- some names are re-exported for compatibil
 )
 from .paths import (  # noqa: F401 -- some names are re-exported for compatibility
     APP_NAME,
+    _bundled_helper_path,
     _canonical_project_id,
     _is_relative_to,
     _repo_root,
@@ -1037,6 +1038,7 @@ async def proxy_status() -> ProxyStatus:
 @app.get("/api/helper/status")
 async def helper_status() -> Dict[str, Any]:
     installed = _macos_helper_installed()
+    bundled_helper = _bundled_helper_path()
     running = False
     standard_http = False
     standard_https = False
@@ -1055,6 +1057,9 @@ async def helper_status() -> Dict[str, Any]:
         "label": MACOS_HELPER_LABEL,
         "standardHttpActive": standard_http,
         "standardHttpsActive": standard_https,
+        # What Install Helper would install. None in a checkout, which builds the
+        # helper instead, and in an app that was packaged without one.
+        "bundledHelperPath": str(bundled_helper) if bundled_helper and bundled_helper.is_file() else None,
     }
 
 

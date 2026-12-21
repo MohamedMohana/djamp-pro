@@ -10,8 +10,9 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "controller:freeze": "bash ../../scripts/build-controller.sh",
-    "tauri:build": "npm run controller:freeze && tauri build",
-    "tauri:build:debug": "npm run controller:freeze && tauri build --debug",
+    "helper:build": "bash ../../scripts/build-helper.sh",
+    "tauri:build": "npm run controller:freeze && npm run helper:build && tauri build",
+    "tauri:build:debug": "npm run controller:freeze && npm run helper:build && tauri build --debug",
     "lint": "eslint src --report-unused-disable-directives --max-warnings 0",
     "typecheck": "tsc --noEmit"
   },

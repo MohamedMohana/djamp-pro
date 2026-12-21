@@ -21,6 +21,7 @@ TAURI_DIR = REPO_ROOT / "apps" / "desktop" / "src-tauri"
 
 sys.path.insert(0, str(CONTROLLER_DIR))
 import djamp_controller.main as controller_main  # noqa: E402
+from djamp_controller.paths import _bundled_helper_path  # noqa: E402
 
 
 class _Recorded:
@@ -114,6 +115,24 @@ def test_frozen_controller_lands_where_the_desktop_app_looks() -> None:
     assert bundled_dir, "BUNDLED_CONTROLLER_DIR not found in sidecar.rs"
     assert destination == f"Resources/{bundled_dir.group(1)}"
     assert f'"{frozen_name}"' in sidecar
+
+
+def test_bundled_helper_lands_where_the_controller_looks(tmp_path, monkeypatch) -> None:
+    steps = _load_spec()
+    contents = tmp_path / "DJAMP PRO.app" / "Contents"
+    tauri_conf = json.loads((TAURI_DIR / "tauri.conf.json").read_text(encoding="utf-8"))
+    placed = {
+        (TAURI_DIR / source).resolve(): contents / destination
+        for destination, source in tauri_conf["bundle"]["macOS"]["files"].items()
+    }
+    controller_dir = placed[CONTROLLER_DIR / "dist" / steps["COLLECT"].kwargs["name"]]
+    # The output of scripts/build-helper.sh.
+    helper = placed[REPO_ROOT / "services" / "priv-helper" / "dist" / "djamp-priv-helper"]
+
+    # The controller finds the helper relative to its own executable.
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(controller_dir / steps["EXE"].kwargs["name"]))
+    assert _bundled_helper_path() == helper
 
 
 def test_build_requirements_extend_the_runtime_requirements() -> None:

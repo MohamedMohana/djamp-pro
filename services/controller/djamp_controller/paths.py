@@ -3,12 +3,18 @@ from __future__ import annotations
 import os
 import platform
 import re
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Optional
 
 APP_NAME = "DJAMP PRO"
+
+# Where a packaged app keeps its prebuilt privileged helper, relative to the
+# app's resource directory. scripts/build-helper.sh builds it and tauri.conf.json
+# (bundle.macOS.files) copies it there.
+BUNDLED_HELPER = Path("helper") / "djamp-priv-helper"
 
 
 def utc_now() -> str:
@@ -52,6 +58,20 @@ def paths() -> Dict[str, Path]:
 
 def _repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
+
+
+def _bundled_helper_path() -> Optional[Path]:
+    """Where the app this controller belongs to keeps its privileged helper.
+
+    None when running from a checkout. A packaged app runs the frozen controller
+    at `<resources>/controller/djamp-controller`, so the location follows from
+    the running program. It is deliberately not configurable: Install Helper
+    puts this file in place as root, and an environment variable could be set by
+    anything that launches the app.
+    """
+    if not getattr(sys, "frozen", False):
+        return None
+    return Path(sys.executable).resolve().parents[1] / BUNDLED_HELPER
 
 
 def ensure_dirs() -> None:
