@@ -79,6 +79,10 @@ jobs:
       - name: Check Tauri host (macOS target)
         run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
 
+      # Covers how the app locates and launches its controller.
+      - name: Test Tauri host
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+
   rust-check-helper:
     runs-on: ubuntu-latest
     steps:
