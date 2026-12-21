@@ -44,7 +44,9 @@ Use elevated run for host/trust operations.
 
 ## 6) Runtime mode issues
 
-- `uv` mode: install `uv` and ensure project venv can be created.
+- `uv` mode: install `uv` (`brew install uv`). The project's log says which packages were installed and why a build failed.
+- A module is reported as not installed: DJAMP PRO does not know which package provides it. Add the package to `requirements.txt` and start again. See [Python environments](PYTHON_ENVIRONMENTS.md).
+- The environment is broken: stop the project, delete its `.venv` folder, and start it again.
 - `conda` mode: ensure `conda` is installed and env name is valid.
 - "Not in `PATH`" although it works in your terminal: the released app does not use your shell's `PATH`. See [Where the app looks for tools](INSTALL_MACOS.md#where-the-app-looks-for-tools).
 - `system/custom` mode: verify interpreter path/command manually.

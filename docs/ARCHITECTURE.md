@@ -43,7 +43,7 @@ Python Controller Sidecar (services/controller)
 - FastAPI API implementation in `djamp_controller/main.py`
 - Persists registry in app data directory
 - Manages project runtime adapters:
-  - `uv`
+  - `uv`: `dependencies.py` works out what a project needs, `environments.py` builds its environment
   - `conda`
   - `system/custom`
 - Manages cert creation + root CA status/install calls
