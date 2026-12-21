@@ -213,7 +213,7 @@ def test_ensure_uv_runtime_syncs_uv_lock_projects(tmp_path: Path, monkeypatch: p
 
     calls: list[list[str]] = []
 
-    def fake_run(command, cwd, env=None, input_text=None):
+    def fake_run(command, cwd, env=None, input_text=None, timeout=None):
         calls.append([str(part) for part in command])
         return CommandResult(success=True)
 

@@ -146,15 +146,25 @@ def _dependency_hints(project_root: Path) -> str:
     return "\n".join(chunks)
 
 
-def _find_settings_modules(project_root: Path) -> List[str]:
-    settings = []
-    for candidate in project_root.rglob("settings.py"):
-        if any(part in _SKIP_DIRS for part in candidate.parts):
-            continue
-        module = _module_name(project_root, candidate)
-        if module:
-            settings.append(module)
-    return sorted(set(settings))
+def _find_files(folder: Path, name: str) -> List[Path]:
+    """Files of this name, shallowest first, leaving out folders that hold no code of the project."""
+    found = [
+        path
+        for path in folder.rglob(name)
+        # Only folders inside the project count: the project itself may well be in ~/test.
+        if not any(part in _SKIP_DIRS for part in path.relative_to(folder).parts)
+    ]
+    return sorted(found, key=lambda path: (len(path.parts), str(path)))
+
+
+def find_manage_py(project_root: Path) -> Optional[Path]:
+    return next(iter(_find_files(project_root, "manage.py")), None)
+
+
+def _find_settings_modules(folder: Path) -> List[str]:
+    """Settings modules as Django imports them: from the folder manage.py is in."""
+    modules = (_module_name(folder, path) for path in _find_files(folder, "settings.py"))
+    return sorted({module for module in modules if module})
 
 
 def detect_project(path: str) -> DetectionResult:
@@ -168,17 +178,13 @@ def detect_project(path: str) -> DetectionResult:
     if not project_root.exists() or not project_root.is_dir():
         return DetectionResult(found=False)
 
-    manage_candidates = [
-        candidate
-        for candidate in project_root.rglob("manage.py")
-        if not any(part in _SKIP_DIRS for part in candidate.parts)
-    ]
-    if manage_candidates:
+    manage_py = find_manage_py(project_root)
+    if manage_py:
         return DetectionResult(
             found=True,
             framework="django",
-            managePyPath=str(manage_candidates[0]),
-            settingsModules=_find_settings_modules(project_root),
+            managePyPath=str(manage_py),
+            settingsModules=_find_settings_modules(manage_py.parent),
         )
 
     scored: List[Tuple[Tuple[int, int], str, str]] = []  # (rank, framework, module:var)

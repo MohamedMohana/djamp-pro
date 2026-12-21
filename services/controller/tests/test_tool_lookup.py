@@ -44,13 +44,14 @@ FINDER_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 # whose Python can import uvicorn only once that was installed on its own.
 FAKE_UV = """
 echo "$1 $PATH" >> "$HOME/uv.log"
-case "$1" in
-  venv)
-    mkdir -p "$2/bin"
-    printf '#!/bin/sh\\ntest -f "$0.has-uvicorn"\\n' > "$2/bin/python"
-    chmod +x "$2/bin/python" ;;
-  pip)
-    if [ "$5" = uvicorn ]; then touch "$4.has-uvicorn"; fi ;;
+for last; do :; done
+case "$1 $2" in
+  venv*)
+    mkdir -p "$last/bin"
+    printf '#!/bin/sh\\ntest -f "$0.has-uvicorn"\\n' > "$last/bin/python"
+    chmod +x "$last/bin/python" ;;
+  "pip install")
+    if [ "$(cat "$6")" = uvicorn ]; then touch "$4.has-uvicorn"; fi ;;
 esac
 """
 
@@ -262,10 +263,10 @@ def test_a_uv_project_is_prepared_and_started(home: Path, project: Project) -> N
 
     _ensure_server_package(project)
 
-    # Create the virtualenv, install the requirements, add the missing server.
-    assert _uv_calls(home) == [("venv", path), ("pip", path), ("pip", path)]
+    # Choose a Python, create the virtualenv, install the requirements, add the missing server.
+    assert _uv_calls(home) == [("pip", path), ("venv", path), ("pip", path), ("pip", path)]
     command, env = _build_server_command(project)
-    assert command[:3] == ["python", "-m", "uvicorn"]
+    assert command[:3] == [f"{home}/project/.venv/bin/python", "-m", "uvicorn"]
     assert env["PATH"] == f"{home}/project/.venv/bin:{path}"
 
 
@@ -273,11 +274,12 @@ def test_a_locked_uv_project_is_synced(home: Path, project: Project) -> None:
     _install(home / ".local" / "bin" / "uv", FAKE_UV)
     (home / "project" / "requirements.txt").unlink()
     (home / "project" / "uv.lock").touch()
+    (home / "project" / "pyproject.toml").touch()
 
     assert _ensure_uv_runtime(project).success
 
     path = _inherited_env()["PATH"]
-    assert _uv_calls(home) == [("venv", path), ("sync", path)]
+    assert _uv_calls(home) == [("venv", path), ("sync", path), ("pip", path)]
 
 
 def test_a_conda_project_uses_its_environment(home: Path, project: Project) -> None:

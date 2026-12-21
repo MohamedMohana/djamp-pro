@@ -31,6 +31,7 @@ from .models import (  # noqa: F401 -- some names are re-exported for compatibil
     MANAGED_POSTGRES_PORT,
     MANAGED_REDIS_PORT,
     Project,
+    ProjectEnvironment,
     ProxyStatus,
     Registry,
     ShellPayload,
@@ -133,6 +134,7 @@ from .registry import (  # noqa: F401 -- some names are re-exported for compatib
     save_registry_sync,
     write_registry,
 )
+from .environments import describe, forget_environment
 from .frameworks import (  # noqa: F401 -- some names are re-exported for compatibility
     detect_project,
     project_framework,
@@ -157,6 +159,7 @@ from .processes import (  # noqa: F401 -- some names are re-exported for compati
     _kill_processes_on_port,
     _kill_stray_project_processes,
     _platform_python,
+    _prepare_uv_environment,
     _resolve_runtime,
     _spawn_background_task,
     _stray_process_pattern,
@@ -203,6 +206,11 @@ def _require_project_id(project_id: str) -> str:
     return parsed
 
 
+# Projects being started, each with a token for that one start. Building an
+# environment can take minutes, during which nothing listens on the project's port.
+_STARTING: Dict[str, object] = {}
+
+
 async def _refresh_runtime_states(registry: Registry) -> Registry:
     changed = False
     projects = []
@@ -227,7 +235,9 @@ async def _refresh_runtime_states(registry: Registry) -> Registry:
                     pass
 
         port_open = _is_port_open(project.port)
-        if port_open:
+        if project.id in _STARTING:
+            expected_status = "starting"
+        elif port_open:
             expected_status = "running"
         elif tracked_alive:
             # A process exists but the server is not accepting connections.
@@ -477,6 +487,7 @@ async def delete_project(project_id: str) -> Dict[str, str]:
     registry = await read_registry()
     project = _get_project_or_404(registry, project_id)
     project_id = project.id
+    _STARTING.pop(project_id, None)
 
     if project_id in PROJECT_PROCESSES:
         proc, handle = PROJECT_PROCESSES.pop(project_id)
@@ -492,6 +503,7 @@ async def delete_project(project_id: str) -> Dict[str, str]:
         return registry
 
     await mutate_registry(mutator)
+    forget_environment(project)
 
     # Best-effort cleanup: update hosts + proxy config after removing a project.
     try:
@@ -523,6 +535,17 @@ async def _update_project(registry: Registry, updated_project: Project) -> None:
         raise HTTPException(status_code=404, detail="Project not found")
 
     await mutate_registry(mutator)
+
+
+async def _with_edits_since(project: Project, stored: Project) -> Project:
+    """`project` with the changes that were saved to it since `stored` was read."""
+    latest = _get_project_or_404(await read_registry(), project.id)
+    edits = {
+        name: getattr(latest, name)
+        for name in Project.model_fields
+        if name != "status" and getattr(latest, name) != getattr(stored, name)
+    }
+    return project.model_copy(update=edits)
 
 
 def _sanitize_error_for_client(message: str) -> str:
@@ -596,6 +619,18 @@ def _sanitize_user_project_path(raw_path: str) -> Path:
 
 @app.post("/api/projects/{project_id}/start")
 async def start_project(project_id: str) -> Dict[str, Any]:
+    project_id = _require_project_id(project_id)
+    if project_id in _STARTING:
+        return {"message": "Project is already starting"}
+    token = _STARTING[project_id] = object()
+    try:
+        return await _start_project(project_id, token)
+    finally:
+        if _STARTING.get(project_id) is token:
+            del _STARTING[project_id]
+
+
+async def _start_project(project_id: str, token: object) -> Dict[str, Any]:
     registry = await read_registry()
     project = _get_project_or_404(registry, project_id)
     project_id = project.id
@@ -732,6 +767,24 @@ async def start_project(project_id: str) -> Dict[str, Any]:
             await _update_project(registry, project)
             raise HTTPException(status_code=500, detail=db_ready.error or "Failed to prepare Postgres database")
 
+    environment: Optional[ProjectEnvironment] = None
+    if project.runtimeMode == "uv":
+        stored = _get_project_or_404(await read_registry(), project_id)
+        failure: Optional[RuntimeError] = None
+        try:
+            environment = await asyncio.to_thread(_prepare_uv_environment, project)
+        except RuntimeError as exc:
+            failure = exc
+        # That can take minutes, and a lot can happen to the project meanwhile.
+        project = await _with_edits_since(project, stored)
+        if _STARTING.get(project_id) is not token:
+            raise HTTPException(status_code=409, detail="The project was stopped while it was starting.")
+        if failure or not environment:
+            project.status = "error"
+            await _update_project(registry, project)
+            raise HTTPException(status_code=400, detail=str(failure)) from failure
+        project.pythonVersion = environment.python or project.pythonVersion
+
     try:
         # Make sure the dev server (uvicorn/flask) exists in the project runtime
         # before building the command; auto-installed for DJAMP-managed venvs.
@@ -819,12 +872,17 @@ async def start_project(project_id: str) -> Dict[str, Any]:
     hosts_result = await _sync_domains_for_registry(load_registry_sync())
     caddy_result = await _reload_caddy(load_registry_sync().projects, allow_privileged=False)
 
-    return {
+    response = {
         "message": "Project started",
         "hosts": _public_command_result(hosts_result),
         "proxy": _public_command_result(caddy_result),
         "certificateWarning": cert_warning or "",
     }
+    if environment:
+        response["environment"] = environment.model_dump()
+        if environment.created or environment.notRecognized:
+            response["message"] = describe(environment)
+    return response
 
 
 @app.post("/api/projects/{project_id}/stop")
@@ -832,6 +890,8 @@ async def stop_project(project_id: str) -> Dict[str, str]:
     registry = await read_registry()
     project = _get_project_or_404(registry, project_id)
     project_id = project.id
+    # A start that is still building the environment gives up when it sees this.
+    _STARTING.pop(project_id, None)
 
     if project_id in PROJECT_PROCESSES:
         proc, handle = PROJECT_PROCESSES.pop(project_id)
@@ -1324,37 +1384,23 @@ async def create_venv(payload: CreateVenvPayload) -> Dict[str, str]:
 async def install_dependencies(payload: InstallDependenciesPayload) -> CommandResult:
     registry = await read_registry()
     project = _get_project_or_404(registry, payload.projectId)
+    if project.runtimeMode == "uv":
+        result = await asyncio.to_thread(_ensure_uv_runtime, project)
+        if result.success and not result.output:
+            result.output = "The project's environment already has everything it needs"
+        return result
+
     req = Path(project.path) / "requirements.txt"
-    uv_lock = Path(project.path) / "uv.lock"
     if not req.exists():
-        if uv_lock.exists() and project.runtimeMode == "uv":
-            # uv-managed project: syncing locked deps is handled by the runtime bootstrap.
-            result = await asyncio.to_thread(_ensure_uv_runtime, project)
-            if result.success and not result.output:
-                result.output = "Dependencies synced from uv.lock"
-            return result
         return CommandResult(success=True, output="No requirements.txt found")
 
     prefix, _env = await asyncio.to_thread(_resolve_runtime, project)
-    interpreter = str(_platform_python(project)) if project.runtimeMode == "uv" else prefix[0]
-
-    uv_bin = _find_allowed_executable("uv", Path(project.path))
-    if project.runtimeMode == "uv" and uv_bin:
-        result = await asyncio.to_thread(
-            _run_blocking,
-            [uv_bin, "pip", "install", "--python", interpreter, "-r", str(req)],
-            Path(project.path),
-            _inherited_env(),
-        )
-    else:
-        result = await asyncio.to_thread(
-            _run_blocking,
-            [interpreter, "-m", "pip", "install", "-r", str(req)],
-            Path(project.path),
-            _inherited_env(),
-        )
-
-    return result
+    return await asyncio.to_thread(
+        _run_blocking,
+        [prefix[0], "-m", "pip", "install", "-r", str(req)],
+        Path(project.path),
+        _inherited_env(),
+    )
 
 
 @app.post("/api/utilities/{project_id}/shell")
@@ -1362,8 +1408,11 @@ async def open_shell(project_id: str) -> Dict[str, str]:
     registry = await read_registry()
     project = _get_project_or_404(registry, project_id)
 
+    activate = _platform_python(project).parent / "activate"
     if project.runtimeMode == "conda" and project.condaEnv:
         cmd = f"cd {shlex.quote(project.path)} && conda activate {shlex.quote(project.condaEnv)}"
+    elif project.runtimeMode == "uv" and activate.is_file():
+        cmd = f"cd {shlex.quote(project.path)} && source {shlex.quote(str(activate))}"
     else:
         cmd = f"cd {shlex.quote(project.path)}"
 
