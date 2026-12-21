@@ -16,15 +16,17 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 from .domains import _project_domains
-from .frameworks import project_framework, validate_app_module
+from .environments import EnvironmentBuilder, describe, uv_environment_variables
+from .frameworks import find_manage_py, project_framework, validate_app_module
 from .models import (
     MANAGED_MYSQL_PORT,
     MANAGED_POSTGRES_PORT,
     MANAGED_REDIS_PORT,
     CommandResult,
     Project,
+    ProjectEnvironment,
 )
-from .paths import ensure_dirs, paths
+from .paths import ensure_dirs, paths, project_log_path
 from .subprocess_security import _find_allowed_executable, _prepend_path_env, _run_blocking
 
 PROJECT_PROCESSES: Dict[str, Tuple[asyncio.subprocess.Process, Any]] = {}
@@ -33,6 +35,11 @@ SERVICE_PROCESSES: Dict[str, Tuple[asyncio.subprocess.Process, Any]] = {}
 # Strong references to best-effort background tasks. Without these, the event
 # loop only holds a weak reference and a task can be garbage-collected mid-run.
 _BACKGROUND_TASKS: set = set()
+
+# An app that takes longer than this to load is waiting for something. macOS
+# checks every library the first time it is loaded, which takes minutes for the
+# largest packages.
+_LOAD_TIMEOUT_SECONDS = 300.0
 
 # All that is on the PATH of an app opened from Finder, the Dock, or Spotlight.
 _SYSTEM_PATH_DIRS = frozenset({"/usr/bin", "/bin", "/usr/sbin", "/sbin"})
@@ -196,8 +203,9 @@ def _find_manage_py(project: Project) -> Path:
     if direct.exists():
         return direct
 
-    for candidate in root.rglob("manage.py"):
-        return candidate
+    nested = find_manage_py(root)
+    if nested:
+        return nested
 
     raise FileNotFoundError(f"manage.py not found in {project.path}")
 
@@ -364,43 +372,91 @@ def _apply_djamp_project_env(project: Project, env: Dict[str, str]) -> Dict[str,
     return out
 
 
-def _ensure_uv_runtime(project: Project) -> CommandResult:
+def _project_directories(project: Project) -> List[Path]:
+    """The project's folder, followed by the folders on the way to its app when that is deeper."""
+    root = Path(project.path)
+    if project_framework(project) == "django":
+        try:
+            folders = [_find_manage_py(project).parent]
+        except FileNotFoundError:
+            folders = []
+    else:
+        packages = project.appModule.partition(":")[0].split(".")[:-1]
+        folders = [root.joinpath(*packages[: depth + 1]) for depth in range(len(packages))]
+    return list(dict.fromkeys([root, *(folder for folder in folders if folder.is_dir())]))
+
+
+def _previous_environments(project: Project) -> List[Tuple[str, Path]]:
+    """Environments the project may have run in before, the most telling one first."""
+    found: List[Tuple[str, Path]] = []
+    conda_env = project.condaEnv.strip()
+    if conda_env:
+        try:
+            found.append((f"conda environment {conda_env}", _conda_env_prefix(conda_env)))
+        except RuntimeError:
+            pass
+    return found + [(f"{name} folder", Path(project.path) / name) for name in ("venv", "env", "virtualenv")]
+
+
+def _load_app(project: Project) -> CommandResult:
+    """Load the project's app the way its server does, without serving it."""
     python_path = _platform_python(project)
-    project_root = Path(project.path)
+    try:
+        if project_framework(project) == "django":
+            command = [str(python_path), str(_find_manage_py(project)), "check"]
+        else:
+            module = validate_app_module(project.appModule).partition(":")[0]
+            command = [str(python_path), "-c", f"import {module}"]
+    except (FileNotFoundError, ValueError):
+        # Starting the project reports this better.
+        return CommandResult(success=True)
+    env = _apply_djamp_project_env(project, _base_env(project))
+    _prepend_path_env(env, python_path.parent)
+    return _run_blocking(command, Path(project.path), env, timeout=_LOAD_TIMEOUT_SECONDS)
 
-    uv_bin = _find_allowed_executable("uv", project_root)
+
+def _log_to_project(project: Project, text: str) -> None:
+    """Add a line to the log that the app shows for the project."""
+    try:
+        path = project_log_path(project.id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(f"[DJAMP PRO] {text}\n")
+    except (OSError, ValueError):
+        pass
+
+
+def _prepare_uv_environment(project: Project) -> ProjectEnvironment:
+    """Make sure the project's uv environment exists and holds what the project needs.
+
+    Raises RuntimeError with a message for the user when that is not possible.
+    """
+    uv_bin = _find_allowed_executable("uv", Path(project.path))
     if not uv_bin:
-        return CommandResult(success=False, error="`uv` is not installed or not in PATH")
-
-    env = _inherited_env()
-    if not python_path.exists():
-        venv_path = python_path.parent.parent
-        create = _run_blocking([uv_bin, "venv", str(venv_path)], project_root, env)
-        if not create.success:
-            return create
-
-    requirements = project_root / "requirements.txt"
-    uv_lock = project_root / "uv.lock"
-    if requirements.exists():
-        install = _run_blocking(
-            [uv_bin, "pip", "install", "--python", str(python_path), "-r", str(requirements)],
-            project_root,
-            env,
+        raise RuntimeError(
+            "`uv` is not installed or not in PATH, and this project runs with it. "
+            "Install it with `brew install uv`, then start the project again."
         )
-        if not install.success:
-            return install
-    elif uv_lock.exists():
-        # Modern uv-managed projects (pyproject.toml + uv.lock): sync the locked
-        # dependencies into the DJAMP-managed venv instead of requirements.txt.
-        # --inexact keeps packages DJAMP adds on top (e.g. auto-installed uvicorn)
-        # from being uninstalled on the next sync.
-        sync_env = dict(env)
-        sync_env["UV_PROJECT_ENVIRONMENT"] = str(python_path.parent.parent)
-        install = _run_blocking([uv_bin, "sync", "--frozen", "--inexact"], project_root, sync_env)
-        if not install.success:
-            return install
+    return EnvironmentBuilder(
+        project=project,
+        directories=_project_directories(project),
+        python=_platform_python(project),
+        uv=uv_bin,
+        env=uv_environment_variables(_inherited_env()),
+        run=lambda command, cwd, env: _run_blocking(command, cwd, env),
+        load=lambda: _load_app(project),
+        previous=lambda: _previous_environments(project),
+        server=_FRAMEWORK_SERVER_PACKAGES.get(project_framework(project), ""),
+        log=lambda text: _log_to_project(project, text),
+    ).prepare()
 
-    return CommandResult(success=True)
+
+def _ensure_uv_runtime(project: Project) -> CommandResult:
+    try:
+        environment = _prepare_uv_environment(project)
+    except RuntimeError as exc:
+        return CommandResult(success=False, error=str(exc))
+    return CommandResult(success=True, output=describe(environment) if environment.created else "")
 
 
 def _conda_env_prefix(env_name: str) -> Path:
@@ -455,7 +511,9 @@ def _resolve_runtime(project: Project) -> Tuple[List[str], Dict[str, str]]:
 
         python_bin = _platform_python(project)
         _prepend_path_env(env, python_bin.parent)
-        return ["python"], env
+        # The full path, not a bare `python`: that is looked up through symlinks,
+        # and a virtualenv's python is a link to the interpreter it was made from.
+        return [str(python_bin)], env
 
     if mode == "conda":
         env_name = project.condaEnv.strip()
@@ -567,13 +625,9 @@ def _ensure_server_package(project: Project) -> None:
 
     project_root = Path(project.path)
     prefix, env = _resolve_runtime(project)
-    # Use the venv python's explicit path for the check: the subprocess sanitizer
-    # resolves bare names through PATH with symlink resolution, which would escape
-    # the venv (bin/python links to the base interpreter).
-    check_prefix = [str(_platform_python(project))] if project.runtimeMode == "uv" else prefix
 
     def importable() -> bool:
-        return _run_blocking([*check_prefix, "-c", f"import {package}"], project_root, env).success
+        return _run_blocking([*prefix, "-c", f"import {package}"], project_root, env).success
 
     if importable():
         return

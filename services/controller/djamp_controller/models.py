@@ -82,6 +82,23 @@ class CommandResult(BaseModel):
     warning: str = ""
 
 
+class ProjectEnvironment(BaseModel):
+    """What a project's uv environment holds, and how that was decided."""
+
+    # Whether this start built the environment or changed it.
+    created: bool = False
+    python: str = ""
+    # Where the packages come from: a file of the project, an environment it ran
+    # in before, or "code" when only the code says what is needed.
+    source: str = ""
+    packages: int = 0
+    # Packages the app needs that the project does not declare.
+    added: List[str] = Field(default_factory=list)
+    # Modules the app uses that were not installed, because it is not known which
+    # package provides them.
+    notRecognized: List[str] = Field(default_factory=list)
+
+
 class DetectionResult(BaseModel):
     found: bool
     framework: str = ""
