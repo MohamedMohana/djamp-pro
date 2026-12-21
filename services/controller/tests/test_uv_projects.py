@@ -257,6 +257,24 @@ def test_a_stopped_start_is_not_revived_by_the_next_one(project: Project, starte
     assert len(spawned) == 1
 
 
+def test_changes_made_while_the_environment_is_built_are_kept(project: Project, started, monkeypatch) -> None:
+    commands = []
+    monkeypatch.setattr(controller, "_build_server_command", lambda p: (commands.append(p.port) or ["python"], {}))
+    edits = {"domain": "store.test", "port": 8022}
+    _, response = _while_preparing(monkeypatch, lambda release: controller.patch_project(PROJECT_ID, edits))
+    assert response["message"].startswith("Environment ready")
+    stored = load_registry_sync().projects[0]
+    assert (stored.domain, stored.port, stored.pythonVersion) == ("store.test", 8022, "3.10")
+    assert commands == [8022], "the server starts with the change"
+
+
+def test_a_project_deleted_while_its_environment_is_built_does_not_start(project: Project, started, monkeypatch) -> None:
+    _, outcome = _while_preparing(monkeypatch, lambda release: controller.delete_project(PROJECT_ID))
+    assert isinstance(outcome, HTTPException) and outcome.status_code == 404
+    assert not started.open
+    assert load_registry_sync().projects == []
+
+
 def test_a_failed_start_leaves_the_reason(project: Project, started, monkeypatch) -> None:
     def fail(project: Project) -> ProjectEnvironment:
         raise RuntimeError("DJAMP PRO could not install mysqlclient, which the app needs.")

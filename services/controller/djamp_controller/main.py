@@ -487,6 +487,7 @@ async def delete_project(project_id: str) -> Dict[str, str]:
     registry = await read_registry()
     project = _get_project_or_404(registry, project_id)
     project_id = project.id
+    _STARTING.pop(project_id, None)
 
     if project_id in PROJECT_PROCESSES:
         proc, handle = PROJECT_PROCESSES.pop(project_id)
@@ -534,6 +535,17 @@ async def _update_project(registry: Registry, updated_project: Project) -> None:
         raise HTTPException(status_code=404, detail="Project not found")
 
     await mutate_registry(mutator)
+
+
+async def _with_edits_since(project: Project, stored: Project) -> Project:
+    """`project` with the changes that were saved to it since `stored` was read."""
+    latest = _get_project_or_404(await read_registry(), project.id)
+    edits = {
+        name: getattr(latest, name)
+        for name in Project.model_fields
+        if name != "status" and getattr(latest, name) != getattr(stored, name)
+    }
+    return project.model_copy(update=edits)
 
 
 def _sanitize_error_for_client(message: str) -> str:
@@ -756,12 +768,24 @@ async def _start_project(project_id: str, token: object) -> Dict[str, Any]:
             raise HTTPException(status_code=500, detail=db_ready.error or "Failed to prepare Postgres database")
 
     environment: Optional[ProjectEnvironment] = None
-    try:
-        if project.runtimeMode == "uv":
+    if project.runtimeMode == "uv":
+        stored = _get_project_or_404(await read_registry(), project_id)
+        failure: Optional[RuntimeError] = None
+        try:
             environment = await asyncio.to_thread(_prepare_uv_environment, project)
-            project.pythonVersion = environment.python or project.pythonVersion
-            if _STARTING.get(project_id) is not token:
-                raise HTTPException(status_code=409, detail="The project was stopped while it was starting.")
+        except RuntimeError as exc:
+            failure = exc
+        # That can take minutes, and a lot can happen to the project meanwhile.
+        project = await _with_edits_since(project, stored)
+        if _STARTING.get(project_id) is not token:
+            raise HTTPException(status_code=409, detail="The project was stopped while it was starting.")
+        if failure or not environment:
+            project.status = "error"
+            await _update_project(registry, project)
+            raise HTTPException(status_code=400, detail=str(failure)) from failure
+        project.pythonVersion = environment.python or project.pythonVersion
+
+    try:
         # Make sure the dev server (uvicorn/flask) exists in the project runtime
         # before building the command; auto-installed for DJAMP-managed venvs.
         await asyncio.to_thread(_ensure_server_package, project)
