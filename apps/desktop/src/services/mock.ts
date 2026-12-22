@@ -576,6 +576,7 @@ export function createMockApi(): DjampApi {
         label: 'com.djamppro.helper',
         standardHttpActive: standard,
         standardHttpsActive: standard,
+        bundledHelperPath: null,
       };
     },
     installHelper: async () => {

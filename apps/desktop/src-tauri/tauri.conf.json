@@ -19,7 +19,8 @@
     "category": "DeveloperTool",
     "macOS": {
       "files": {
-        "Resources/controller": "../../../services/controller/dist/djamp-controller"
+        "Resources/controller": "../../../services/controller/dist/djamp-controller",
+        "Resources/helper/djamp-priv-helper": "../../../services/priv-helper/dist/djamp-priv-helper"
       }
     },
     "shortDescription": "Django local environment manager",
