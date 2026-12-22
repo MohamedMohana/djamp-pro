@@ -7,6 +7,7 @@ import type {
   CommandResult,
   DetectionResult,
   HelperStatus,
+  ProjectEnvironment,
 } from '../types';
 import { createMockApi } from './mock';
 
@@ -33,6 +34,7 @@ const tauriApi = {
     hosts?: CommandResult;
     proxy?: CommandResult;
     certificateWarning?: string;
+    environment?: ProjectEnvironment;
   }> => {
     return invoke('start_project', { id });
   },

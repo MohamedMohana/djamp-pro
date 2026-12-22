@@ -1,61 +1,43 @@
 import { cn } from '../utils';
-import { useI18n } from '../i18n';
 
 interface ProjectAvatarProps {
   name: string;
   size?: 'sm' | 'md';
-  className?: string;
 }
 
-function hashName(input: string): number {
-  let hash = 0;
-  for (let i = 0; i < input.length; i += 1) {
-    hash = (hash * 31 + input.charCodeAt(i)) >>> 0;
+/** White letters reach at least 4.8:1 on each of these. */
+const COLORS = ['#2f6de0', '#5a55d6', '#8346cf', '#b83a86', '#c53a3a', '#ad5207', '#0c7580', '#1a7a48'];
+
+/** FNV-1a, with the high bits folded in: spreads similar names over the colours. */
+function hashName(name: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < name.length; i += 1) {
+    hash = Math.imul(hash ^ name.charCodeAt(i), 0x01000193) >>> 0;
   }
-  return hash;
+  return (hash ^ (hash >>> 16)) >>> 0;
 }
 
 function initials(name: string): string {
-  const words = name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-
+  const words = name.trim().split(/[\s_-]+/).filter(Boolean);
   if (words.length === 0) {
     return 'DJ';
   }
-
-  if (words.length === 1) {
-    return words[0].slice(0, 2).toUpperCase();
-  }
-
-  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  const letters = words.length === 1 ? [...words[0]].slice(0, 2) : [[...words[0]][0], [...words[1]][0]];
+  return letters.join('').toUpperCase();
 }
 
-export default function ProjectAvatar({ name, size = 'sm', className }: ProjectAvatarProps) {
-  const { t } = useI18n();
-  const hash = hashName(name || 'project');
-  const hue1 = hash % 360;
-  const hue2 = (hue1 + 28) % 360;
-  const style = {
-    background: `linear-gradient(135deg, hsl(${hue1} 70% 50%), hsl(${hue2} 70% 38%))`,
-  };
-
-  const sizeClass = size === 'md' ? 'h-12 w-12 rounded-[10px] text-base' : 'h-9 w-9 rounded-lg text-xs';
-
+/** A coloured tile that makes a project easy to spot. The name always stands next to it. */
+export default function ProjectAvatar({ name, size = 'sm' }: ProjectAvatarProps) {
   return (
-    <div
+    <span
+      aria-hidden
       className={cn(
-        'shrink-0 font-semibold text-white shadow-md ring-1 ring-black/20',
-        'flex items-center justify-center',
-        sizeClass,
-        className,
+        'flex shrink-0 items-center justify-center font-semibold text-white',
+        size === 'md' ? 'h-11 w-11 rounded-[11px] text-[15px]' : 'h-8 w-8 rounded-lg text-[11.5px]',
       )}
-      style={style}
-      aria-label={t.projectAvatar.label(name)}
-      title={name}
+      style={{ backgroundColor: COLORS[hashName(name) % COLORS.length] }}
     >
       {initials(name)}
-    </div>
+    </span>
   );
 }

@@ -2,8 +2,8 @@
 
 ## 1) Stop app and helper
 
-- Quit DJAMP PRO from the app UI.
-- If helper is installed, uninstall it from Settings.
+- If the DJAMP Helper is installed, click **Settings → DJAMP Helper → Uninstall Helper**.
+- Quit DJAMP PRO.
 
 ## 2) Remove local data
 
