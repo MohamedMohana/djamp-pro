@@ -107,7 +107,11 @@ note_state("starting")
 serve(option("-h"), option("-p"), lambda client: None, started=lambda: note_state("ready   "))
 os.remove("postmaster.pid")
 """,
+    # Keeps what it was asked, and the language it would use for the text in a database.
     "initdb": """
+import json
+with open(os.path.join(here, "initdb-calls"), "a") as file:
+    file.write(json.dumps({{"args": args, "language": os.environ.get("LC_ALL")}}) + "\\n")
 folder = option("-D")
 with open(os.path.join(folder, "PG_VERSION"), "w") as file:
     file.write({series!r} + "\\n")

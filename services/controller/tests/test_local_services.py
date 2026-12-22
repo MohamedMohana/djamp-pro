@@ -651,6 +651,20 @@ def test_what_a_failed_start_of_version_1_2_left_behind_is_no_obstacle(
     assert not (data_folder("mysql") / "auto.cnf").exists()
 
 
+def test_postgres_databases_can_hold_any_language_when_the_app_was_opened_from_finder(
+    homebrew, new_manager, monkeypatch
+) -> None:
+    # Finder sets none of these. PostgreSQL would take that for plain English: an Arabic
+    # letter would count as two, and upper() would leave "é" as it is.
+    for name in ("LANG", "LC_ALL", "LC_CTYPE"):
+        monkeypatch.delenv(name, raising=False)
+    programs_folder = homebrew.add("postgresql@14", "postgres", "14.24")
+    new_manager(postgres()).start("postgres")
+    (call,) = read_calls(programs_folder / "initdb-calls")
+    assert "--encoding=UTF8" in call["args"]
+    assert call["language"].endswith("UTF-8")
+
+
 def test_a_failed_first_start_leaves_no_half_database(homebrew, new_manager) -> None:
     programs_folder = homebrew.add("postgresql@14", "postgres", "14.24")
     (programs_folder / "initdb-fails").write_text("initdb: error: no space left on device")

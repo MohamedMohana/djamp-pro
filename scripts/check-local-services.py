@@ -157,7 +157,13 @@ QUESTIONS: dict[str, Questions] = {
             "CREATE EXTENSION vector; CREATE TABLE notes (text text, embedding vector(3));"
             f"INSERT INTO notes VALUES ('{TEXT}', '[1,0,0]'), ('tea', '[0,1,0]');",
         ),
-        lambda status: psql(status, "SELECT text FROM notes ORDER BY embedding <-> '[0.9,0.1,0]' LIMIT 1;"),
+        # Finds nothing when an Arabic letter counts as two, or "é" has no capital letter. That
+        # happens when PostgreSQL has to guess the language, because Finder does not name one.
+        lambda status: psql(
+            status,
+            f"SELECT text FROM notes WHERE length(text) = {len(TEXT)} AND upper('é') = 'É'"
+            " ORDER BY embedding <-> '[0.9,0.1,0]' LIMIT 1;",
+        ),
     ),
     "mysql": Questions(
         lambda status: mysql(
