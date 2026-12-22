@@ -100,6 +100,20 @@ DJAMP PRO opens a PostgreSQL or MySQL data folder only with the version that cre
 - A second version gets a folder of its own, such as `services/postgres-18`, and starts empty. You choose the version on the page of the database, while it is stopped.
 - If the version that created your data is no longer installed, DJAMP PRO says which one it needs instead of opening the data with another.
 
+An installed version keeps working for as long as you like, but Homebrew stops offering old ones: PostgreSQL 14 can no longer be installed since November 2026. To take your databases along to version 18, copy them while the old version is running in DJAMP PRO:
+
+```bash
+"$(brew --prefix)/opt/postgresql@18/bin/pg_dumpall" -h 127.0.0.1 -p 54329 -f ~/databases.sql
+```
+
+Then stop PostgreSQL, choose version 18, start it, and load the copy:
+
+```bash
+"$(brew --prefix)/opt/postgresql@18/bin/psql" -h 127.0.0.1 -p 54329 -d postgres -f ~/databases.sql
+```
+
+It says that a role with your own name already exists, which is fine. The old databases stay in their folder, so you can go back.
+
 ### What is different from the defaults
 
 - PostgreSQL databases use UTF-8, whatever language your Mac is set to.
