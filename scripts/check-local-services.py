@@ -9,8 +9,9 @@ Homebrew, starts it, stores something, asks for it, and asks again after a resta
 it kills the controller, lets the next one take over the servers, and quits that one.
 
 It installs software, so without --install it only checks services that are installed.
-The "Local services" workflow runs it on GitHub's Macs. All data goes to a temporary
-folder, and the user's own databases are not touched.
+With --controller it runs a packed controller, like the one inside the app, instead of the
+source code. The "Local services" workflow does both on GitHub's Macs. All data goes to a
+temporary folder, and the user's own databases are not touched.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
-CONTROLLER = ROOT / "services" / "controller"
+FROM_SOURCE = [sys.executable, str(ROOT / "services" / "controller" / "run_service.py")]
 CONTROLLER_PORT = 8765
 HOMEBREW = Path("/opt/homebrew" if platform.machine() == "arm64" else "/usr/local")
 # Arabic, because a database with the wrong encoding fails on it.
@@ -200,7 +201,8 @@ def is_open(port: int) -> bool:
 
 
 class Controller:
-    def __init__(self, home: Path) -> None:
+    def __init__(self, command: list[str], home: Path) -> None:
+        self.command = command
         self.home = home
         self.process: subprocess.Popen | None = None
 
@@ -217,8 +219,7 @@ class Controller:
         self.home.mkdir(parents=True, exist_ok=True)
         with open(self.home / "controller.log", "ab") as log:
             self.process = subprocess.Popen(
-                [sys.executable, str(CONTROLLER / "run_service.py")],
-                cwd=CONTROLLER, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                self.command, cwd="/", env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
             )
         deadline = time.monotonic() + 30
         while not is_open(CONTROLLER_PORT):
@@ -330,6 +331,7 @@ def check(controller: Controller, service: str, may_install: bool) -> dict[str, 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--install", action="store_true", help="install missing services with Homebrew")
+    parser.add_argument("--controller", metavar="program", help="a packed controller, see scripts/build-controller.sh")
     parser.add_argument("services", nargs="*", metavar="service", help="default: all")
     options = parser.parse_args()
     if platform.system() != "Darwin":
@@ -342,7 +344,8 @@ def main() -> int:
     rows: dict[str, dict[str, str]] = {}
     failures: dict[str, str] = {}
     with tempfile.TemporaryDirectory(prefix="djamp-services-") as temporary:
-        controller = Controller(Path(temporary) / "Application Support" / "DJAMP PRO")
+        command = [os.path.abspath(options.controller)] if options.controller else FROM_SOURCE
+        controller = Controller(command, Path(temporary) / "Application Support" / "DJAMP PRO")
         controller.start()
         try:
             for service in options.services or list(QUESTIONS):
