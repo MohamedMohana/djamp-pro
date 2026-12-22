@@ -35,7 +35,7 @@ _CHANGES = [Depends(_refuse_other_websites)]
 
 
 class ServiceChanges(BaseModel):
-    enabled: Optional[bool] = None
+    startOnLaunch: Optional[bool] = None
     version: Optional[str] = None
 
 
@@ -81,11 +81,14 @@ async def list_services() -> Dict[str, Any]:
 
 
 @router.post("/start", dependencies=_CHANGES)
-async def start_enabled_services() -> Dict[str, Any]:
-    settings = await _settings()
-    await _operate(
-        asyncio.to_thread(MANAGER.start_all, settings.enabledServices, settings.serviceVersions)
-    )
+async def start_all_services() -> Dict[str, Any]:
+    installed = [
+        item["id"]
+        for item in (await _overview())["services"]
+        if item["state"] not in ("not_installed", "installing")
+    ]
+    versions = (await _settings()).serviceVersions
+    await _operate(asyncio.to_thread(MANAGER.start_all, installed, versions))
     return await _overview()
 
 
@@ -114,9 +117,9 @@ async def change_service(service_id: str, changes: ServiceChanges) -> Dict[str, 
 
     def mutator(registry: Registry) -> Registry:
         settings = registry.settings
-        if changes.enabled is not None:
-            others: List[str] = [name for name in settings.enabledServices if name != service_id]
-            settings.enabledServices = [*others, service_id] if changes.enabled else others
+        if changes.startOnLaunch is not None:
+            others: List[str] = [name for name in settings.servicesOnLaunch if name != service_id]
+            settings.servicesOnLaunch = [*others, service_id] if changes.startOnLaunch else others
         if changes.version is not None:
             settings.serviceVersions[service_id] = changes.version
         return registry
@@ -143,10 +146,8 @@ async def stop_service(service_id: str) -> Dict[str, Any]:
 
 @router.post("/{service_id}/install", dependencies=_CHANGES)
 async def install_service(service_id: str) -> Dict[str, Any]:
-    try:
-        await asyncio.to_thread(MANAGER.install, _known(service_id))
-    except ServiceProblem as problem:
-        raise HTTPException(status_code=409, detail=problem.message) from problem
+    """Begins an install. What stands in its way is part of the answer."""
+    await asyncio.to_thread(MANAGER.install, _known(service_id))
     return await _status(service_id)
 
 
@@ -168,7 +169,6 @@ async def open_services() -> None:
     """Runs in the background when the controller starts."""
     await asyncio.to_thread(MANAGER.open)
     settings = await _settings()
-    if settings.startServicesOnLaunch:
-        await asyncio.to_thread(
-            MANAGER.start_all, settings.enabledServices, settings.serviceVersions
-        )
+    await asyncio.to_thread(
+        MANAGER.start_all, settings.servicesOnLaunch, settings.serviceVersions
+    )

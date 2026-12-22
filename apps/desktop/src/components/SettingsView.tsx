@@ -14,7 +14,7 @@ import Notice from './ui/Notice';
 import Pill, { type Tone } from './ui/Pill';
 import SaveBar from './ui/SaveBar';
 import Segmented from './ui/Segmented';
-import Switch from './ui/Switch';
+import SwitchRow from './ui/SwitchRow';
 import TabPanel from './ui/TabPanel';
 import Tabs from './ui/Tabs';
 import TextField from './ui/TextField';
@@ -38,30 +38,6 @@ const LANGUAGES: { value: Locale; label: string }[] = [
   { value: 'en', label: 'English' },
   { value: 'ar', label: 'العربية' },
 ];
-
-interface SwitchRowProps {
-  id: string;
-  title: string;
-  hint: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}
-
-function SwitchRow({ id, title, hint, checked, onChange }: SwitchRowProps) {
-  return (
-    <div className="flex items-center gap-4 px-5 py-3.5">
-      <div className="min-w-0 flex-1">
-        <label htmlFor={id} className="font-medium">
-          {title}
-        </label>
-        <p id={`${id}-hint`} className="mt-0.5 text-[12px] text-[var(--text-2)]">
-          {hint}
-        </p>
-      </div>
-      <Switch id={id} checked={checked} onChange={onChange} describedBy={`${id}-hint`} />
-    </div>
-  );
-}
 
 function StatusRow({ label, tone, children }: { label: string; tone: Tone; children: ReactNode }) {
   return (

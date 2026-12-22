@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import {
+  Database,
   Languages,
   Minus,
   Play,
@@ -14,7 +15,15 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import type { SettingsTab } from '../navigation';
-import { conditionOf, projectStore, useProjects, useServices, type ProjectCondition } from '../state';
+import {
+  conditionOf,
+  projectStore,
+  useLocalServices,
+  useProjects,
+  useServices,
+  type ProjectCondition,
+} from '../state';
+import { summaryOf } from '../state/localServices';
 import { helperState, proxyState, rootCaState } from '../state/status';
 import type { Project, ProjectStatus } from '../types';
 import { cn } from '../utils';
@@ -158,8 +167,11 @@ interface SidebarProps {
   selectedId: string | null;
   editedIds: ReadonlySet<string>;
   settingsTab: SettingsTab | null;
+  /** Whether the page with the databases is on screen. */
+  databasesOpen: boolean;
   onSelect: (id: string) => void;
   onOpenSettings: (tab: SettingsTab) => void;
+  onOpenDatabases: () => void;
   canAdd: boolean;
   onAdd: () => void;
   onDelete: () => void;
@@ -170,8 +182,10 @@ export default function Sidebar({
   selectedId,
   editedIds,
   settingsTab,
+  databasesOpen,
   onSelect,
   onOpenSettings,
+  onOpenDatabases,
   canAdd,
   onAdd,
   onDelete,
@@ -180,6 +194,7 @@ export default function Sidebar({
   const state = useProjects();
   const { phase } = state.connection;
   const services = useServices();
+  const local = useLocalServices();
   const [query, setQuery] = useState('');
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -188,7 +203,7 @@ export default function Sidebar({
     (project) =>
       project.name.toLowerCase().includes(wanted) || [project.domain, ...project.aliases].join(' ').includes(wanted),
   );
-  const selected = settingsTab ? null : selectedId;
+  const selected = settingsTab || databasesOpen ? null : selectedId;
   const focusableId = projects.some((project) => project.id === selected) ? selected : projects[0]?.id;
 
   const moveSelection = (event: KeyboardEvent) => {
@@ -210,6 +225,7 @@ export default function Sidebar({
   const proxyNow = proxyState(proxy, anyRunning);
   const helperNow = helperState(helper);
   const rootCaNow = rootCaState(rootCa);
+  const databases = summaryOf(phase === 'ready' ? local : { ...local, overview: null });
 
   return (
     <nav
@@ -285,6 +301,17 @@ export default function Sidebar({
       {/* It scrolls when it holds more services than fit into half of the window. */}
       <div className="max-h-[50%] shrink-0 overflow-y-auto border-t border-[var(--line)] px-2 py-2.5">
         <h2 className="source-title pb-1">{t.sidebar.services}</h2>
+        <ServiceRow
+          icon={Database}
+          label={t.databases.title}
+          state={
+            unanswered ??
+            (databases.kind === 'on' ? t.databases.summary.on(databases.count) : t.databases.summary[databases.kind])
+          }
+          tone={databases.kind === 'on' ? 'ok' : databases.kind === 'attention' ? 'bad' : 'neutral'}
+          selected={databasesOpen}
+          onClick={onOpenDatabases}
+        />
         <ServiceRow
           icon={Waypoints}
           label={t.services.proxy}

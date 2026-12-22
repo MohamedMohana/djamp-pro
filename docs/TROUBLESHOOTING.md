@@ -36,15 +36,15 @@ On macOS, install the DJAMP Helper from **Settings → DJAMP Helper** (see [`INS
 
 ## 5) Database service won't start
 
-The message says what is wrong. The usual causes:
+Click **Databases** in the sidebar and select it. The page says what is wrong. The usual causes:
 
-- **Not installed**: install it with Homebrew; see [Local services](SERVICES.md#where-the-programs-come-from).
-- **The port is used by another program**: the message names it. DJAMP PRO does not stop programs it did not start. Quit it yourself, then try again.
-- **"Installed but does not run"**: Homebrew programs can break when a library they use was upgraded or removed. Reinstall the program, for example with `brew reinstall mysql@8.4`.
-- **"The data folder was created by ..."**: the version that created your databases is no longer installed. Install it again.
-- **"The folder is not empty"**: `services/postgres` or `services/mysql` contains files that are not a database. Move them somewhere else.
+- **Not installed**: press **Install**; see [Local services](SERVICES.md#where-the-programs-come-from).
+- **"Port ... is taken"**: the message names the program that uses it. DJAMP PRO does not stop programs it did not start. Quit it yourself, then try again.
+- **"... is installed, but it doesn't run"**: Homebrew programs can break when a library they use was upgraded or removed. Reinstall the program with the command shown, for example `brew reinstall mysql@8.4`.
+- **"PostgreSQL 14 is no longer installed"**: this version created your databases, and no other one can open them. Install it again, or choose another version, which starts without databases.
+- **"The data folder isn't empty"**: `services/postgres` or `services/mysql` contains files that are not a database. Move them somewhere else.
 
-The full log is in `logs/database/` in the app data folder, for example `postgres.log`.
+Its **Log** tab shows the end of its log. The full log is in `logs/database/` in the app data folder, for example `postgres.log`.
 
 ## 6) Runtime mode issues
 

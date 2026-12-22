@@ -7,11 +7,21 @@ import Sidebar from './components/Sidebar';
 import StartupScreen from './components/StartupScreen';
 import Toolbar from './components/Toolbar';
 import WelcomeScreen from './components/WelcomeScreen';
+import DatabasesView from './components/databases/DatabasesView';
+import { useDatabaseToasts } from './components/databases/useDatabaseToasts';
 import Button from './components/ui/Button';
 import Notice from './components/ui/Notice';
 import { useI18n } from './i18n';
 import type { ProjectTab, SettingsTab } from './navigation';
-import { conditionOf, projectStore, serviceStore, useProjects } from './state';
+import {
+  conditionOf,
+  localServiceStore,
+  projectStore,
+  serviceStore,
+  useLocalServices,
+  useProjects,
+} from './state';
+import { shownService } from './state/localServices';
 import { useAppSettings } from './state/useAppSettings';
 import { useToast } from './toast';
 import type { Project } from './types';
@@ -34,6 +44,8 @@ function App() {
   const [projectTab, setProjectTab] = useState<ProjectTab>('general');
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const settings = useAppSettings(ready, settingsTab);
+  const [databasesOpen, setDatabasesOpen] = useState(false);
+  const [databaseId, setDatabaseId] = useState<string | null>(null);
   /** Unsaved changes of each project, kept while another one is on screen. */
   const [edits, setEdits] = useState<Record<string, Partial<ProjectDraft> | undefined>>({});
   const [adding, setAdding] = useState(false);
@@ -41,7 +53,10 @@ function App() {
   const searchRef = useRef<HTMLInputElement>(null);
 
   const selected = projects.find((project) => project.id === selectedId) ?? projects[0] ?? null;
-  const project = known && !settingsTab ? selected : null;
+  /** The settings cover the databases, which cover the project. */
+  const showsDatabases = databasesOpen && !settingsTab;
+  const project = known && !settingsTab && !databasesOpen ? selected : null;
+  const database = shownService(useLocalServices(), databaseId);
   const deleting = projects.find((item) => item.id === deletingId);
   const visibleId = project?.id;
   const editedIds = new Set(
@@ -50,6 +65,8 @@ function App() {
 
   useEffect(() => projectStore.connect(), []);
   useEffect(() => (ready ? serviceStore.connect() : undefined), [ready]);
+  useEffect(() => (ready ? localServiceStore.connect() : undefined), [ready]);
+  useDatabaseToasts(showsDatabases ? (database?.id ?? null) : null);
 
   // Actions can end long after the user moved on to another project.
   useEffect(
@@ -104,6 +121,13 @@ function App() {
   const selectProject = (id: string) => {
     setSelectedId(id);
     setSettingsTab(null);
+    setDatabasesOpen(false);
+  };
+
+  const openDatabases = (id?: string) => {
+    setSettingsTab(null);
+    setDatabasesOpen(true);
+    setDatabaseId((current) => id ?? current);
   };
 
   const mainArea = () => {
@@ -112,6 +136,9 @@ function App() {
     }
     if (!known) {
       return <StartupScreen error={connection.phase === 'failed' ? connection.error : null} />;
+    }
+    if (showsDatabases) {
+      return <DatabasesView selectedId={databaseId} onSelect={setDatabaseId} />;
     }
     if (!project) {
       return <WelcomeScreen onAdd={() => setAdding(true)} onOpenSettings={setSettingsTab} />;
@@ -127,6 +154,7 @@ function App() {
           setEdits((current) => ({ ...current, [project.id]: update(current[project.id] ?? {}) }))
         }
         onOpenSettings={setSettingsTab}
+        onOpenDatabases={openDatabases}
         onDelete={() => setDeletingId(project.id)}
       />
     );
@@ -148,8 +176,10 @@ function App() {
           selectedId={selected?.id ?? null}
           editedIds={editedIds}
           settingsTab={settingsTab}
+          databasesOpen={showsDatabases}
           onSelect={selectProject}
           onOpenSettings={setSettingsTab}
+          onOpenDatabases={() => openDatabases()}
           canAdd={ready}
           onAdd={() => setAdding(true)}
           onDelete={() => project && setDeletingId(project.id)}
