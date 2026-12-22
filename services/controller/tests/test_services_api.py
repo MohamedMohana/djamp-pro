@@ -6,7 +6,7 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import Any, Optional, Tuple
+from typing import Any, Tuple
 
 import pytest
 
@@ -51,14 +51,10 @@ def manager(homebrew, monkeypatch):
     created.finish_shutdown(10)
 
 
-async def request(
-    method: str, path: str, body: Any = None, origin: Optional[str] = None
-) -> Tuple[int, Any]:
+async def request(method: str, path: str, body: Any = None) -> Tuple[int, Any]:
     """One request through the whole application, without a server."""
     path, _, query = path.partition("?")
     headers = [(b"host", b"127.0.0.1:8765"), (b"content-type", b"application/json")]
-    if origin is not None:
-        headers.append((b"origin", origin.encode()))
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},
@@ -86,8 +82,8 @@ async def request(
     return sent[0]["status"], json.loads(content) if content else None
 
 
-def call(method: str, path: str, body: Any = None, origin: Optional[str] = None) -> Tuple[int, Any]:
-    return asyncio.run(request(method, path, body, origin))
+def call(method: str, path: str, body: Any = None) -> Tuple[int, Any]:
+    return asyncio.run(request(method, path, body))
 
 
 def states(overview: Any) -> dict:
@@ -206,30 +202,6 @@ def test_the_settings_screen_cannot_undo_a_change_made_here(homebrew, manager) -
     assert after["restoreOnQuit"] is False
     assert after["servicesOnLaunch"] == ["postgres"]
     assert after["serviceVersions"] == {"postgres": "14"}
-
-
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("POST", "/api/services/start"),
-        ("POST", "/api/services/stop"),
-        ("POST", "/api/services/redis/start"),
-        ("POST", "/api/services/redis/stop"),
-        ("POST", "/api/services/redis/install"),
-        ("DELETE", "/api/services/redis/install"),
-        ("PATCH", "/api/services/redis"),
-    ],
-)
-def test_only_the_app_can_change_something(homebrew, manager, method, path) -> None:
-    for origin in ("https://example.com", "null", "http://localhost:1420.example.com"):
-        assert call(method, path, {"startOnLaunch": True}, origin=origin)[0] == 403
-    assert homebrew.calls == []
-    assert load_registry_sync().settings.servicesOnLaunch == []
-    # The interface in development mode.
-    allowed = call(
-        "PATCH", "/api/services/redis", {"startOnLaunch": True}, "http://localhost:1420"
-    )
-    assert allowed[0] == 200
 
 
 @pytest.mark.parametrize(

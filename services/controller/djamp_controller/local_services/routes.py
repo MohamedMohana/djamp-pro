@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Coroutine, Dict, List, Literal, Optional, Set
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ..models import AppSettings, Registry
@@ -20,18 +20,7 @@ _ANSWER_WITHIN = 25.0
 
 _OPERATIONS: Set["asyncio.Task[Any]"] = set()
 
-
-def _refuse_other_websites(request: Request) -> None:
-    """Browsers let any web page send requests to 127.0.0.1, but they name the page in
-    `Origin`. These calls start programs and install software, so only the desktop
-    app, which sends no origin, and its development page may make them."""
-    origin = request.headers.get("origin")
-    if origin is not None and origin != "http://localhost:1420":
-        raise HTTPException(status_code=403, detail="Not allowed from this website")
-
-
 router = APIRouter(prefix="/api/services", tags=["services"])
-_CHANGES = [Depends(_refuse_other_websites)]
 
 
 class ServiceChanges(BaseModel):
@@ -80,7 +69,7 @@ async def list_services() -> Dict[str, Any]:
     return await _overview()
 
 
-@router.post("/start", dependencies=_CHANGES)
+@router.post("/start")
 async def start_all_services() -> Dict[str, Any]:
     installed = [
         item["id"]
@@ -92,7 +81,7 @@ async def start_all_services() -> Dict[str, Any]:
     return await _overview()
 
 
-@router.post("/stop", dependencies=_CHANGES)
+@router.post("/stop")
 async def stop_all_services() -> Dict[str, Any]:
     await _operate(asyncio.to_thread(MANAGER.stop_all))
     return await _overview()
@@ -103,7 +92,7 @@ async def get_service(service_id: str) -> Dict[str, Any]:
     return await _status(_known(service_id))
 
 
-@router.patch("/{service_id}", dependencies=_CHANGES)
+@router.patch("/{service_id}")
 async def change_service(service_id: str, changes: ServiceChanges) -> Dict[str, Any]:
     _known(service_id)
     if changes.version is not None:
@@ -130,7 +119,7 @@ async def change_service(service_id: str, changes: ServiceChanges) -> Dict[str, 
     return await _status(service_id)
 
 
-@router.post("/{service_id}/start", dependencies=_CHANGES)
+@router.post("/{service_id}/start")
 async def start_service(service_id: str) -> Dict[str, Any]:
     _known(service_id)
     version = (await _settings()).serviceVersions.get(service_id, "")
@@ -138,20 +127,20 @@ async def start_service(service_id: str) -> Dict[str, Any]:
     return await _status(service_id)
 
 
-@router.post("/{service_id}/stop", dependencies=_CHANGES)
+@router.post("/{service_id}/stop")
 async def stop_service(service_id: str) -> Dict[str, Any]:
     await _operate(asyncio.to_thread(MANAGER.stop, _known(service_id)))
     return await _status(service_id)
 
 
-@router.post("/{service_id}/install", dependencies=_CHANGES)
+@router.post("/{service_id}/install")
 async def install_service(service_id: str) -> Dict[str, Any]:
     """Begins an install. What stands in its way is part of the answer."""
     await asyncio.to_thread(MANAGER.install, _known(service_id))
     return await _status(service_id)
 
 
-@router.delete("/{service_id}/install", dependencies=_CHANGES)
+@router.delete("/{service_id}/install")
 async def cancel_service_install(service_id: str) -> Dict[str, Any]:
     await asyncio.to_thread(MANAGER.cancel_install, _known(service_id))
     return await _status(service_id)

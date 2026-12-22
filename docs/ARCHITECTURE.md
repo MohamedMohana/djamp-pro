@@ -97,7 +97,10 @@ The settings also hold which local services start with the app, and the version 
 - Domain mappings are constrained to managed block markers.
 - Local certificates are generated from a local root CA only.
 - Public-domain override support is local-only and can still be impacted by browser policy/HSTS.
-- Local services listen on `127.0.0.1` only. Requests that change them are refused when they come from a website.
+- The controller and the local services listen on `127.0.0.1` only.
+- The browsers on this computer can reach `127.0.0.1` on behalf of any website, so the controller refuses requests that come from one (`local_access.py`). It checks the `Host`, `Origin`, and `Sec-Fetch-Site` headers of every request before a route sees it. The desktop app sends none of the last two.
+- Caddy's control port (`127.0.0.1:2019`) only answers Caddy's own commands, which the controller uses (`enforce_origin` in the Caddyfile).
+- The database admin page runs any SQL, so its address contains a key that only the running controller knows. The app asks for the address with `GET /api/databases/{id}/admin-url`. Opening an address never runs SQL; the form on the page does, with a `POST`.
 
 ## Runtime directories
 
