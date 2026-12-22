@@ -1,5 +1,6 @@
 import type { Messages } from '../i18n';
 import type { Project } from '../types';
+import { DATABASE_PORTS } from './addresses';
 
 export type DomainMode = NonNullable<Project['domainMode']>;
 export type RuntimeMode = NonNullable<Project['runtimeMode']>;
@@ -20,6 +21,8 @@ export interface ProjectDraft {
   runtimeMode: RuntimeMode;
   condaEnv: string;
   customInterpreter: string;
+  /** Whether the Redis of DJAMP PRO starts with the project. */
+  redis: boolean;
 }
 
 export type DraftErrors = Partial<Record<keyof ProjectDraft, string>>;
@@ -32,7 +35,7 @@ export interface FormContext {
 }
 
 /** The controller, and the services DJAMP PRO can run (docs/SERVICES.md). */
-const OWN_PORTS = [8765, 54329, 33069, 6389, 6343, 6344, 18000, 9210, 9310];
+const OWN_PORTS = [8765, ...Object.values(DATABASE_PORTS), 6343, 6344, 18000, 9210, 9310];
 const FIRST_PROJECT_PORT = 8001;
 
 const LABEL = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
@@ -52,6 +55,7 @@ export function draftOf(project: Project): ProjectDraft {
     runtimeMode: project.runtimeMode ?? 'uv',
     condaEnv: project.condaEnv ?? '',
     customInterpreter: project.customInterpreter ?? '',
+    redis: project.cache.type === 'redis',
   };
 }
 
@@ -203,11 +207,15 @@ export function changesOf(project: Project, draft: ProjectDraft): Partial<Projec
     condaEnv: project.condaEnv ?? '',
     customInterpreter: project.customInterpreter ?? '',
   };
-  return Object.fromEntries(
+  const changes: Partial<Project> = Object.fromEntries(
     Object.entries(next).filter(
       ([key, value]) => String(value) !== String(current[key as keyof Project]),
     ),
   );
+  if (draft.redis !== draftOf(project).redis) {
+    changes.cache = { ...project.cache, type: draft.redis ? 'redis' : 'none' };
+  }
+  return changes;
 }
 
 /** A new name is only a label; everything else reaches the project when it starts. */
