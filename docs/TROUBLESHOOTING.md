@@ -27,6 +27,7 @@ On macOS, install the DJAMP Helper from **Settings → DJAMP Helper** (see [`INS
 - Install it again with **Settings → Root Certificate → Install Root CA**.
 - Restart browser after trust changes.
 - Public-domain overrides may still fail due HSTS/policy.
+- **A Python program refuses a site with "Missing Authority Key Identifier"**: Python 3.13 and later check certificates more strictly, and the site's certificate was issued by DJAMP PRO 1.2.13 or older. Update DJAMP PRO and start the project again, which issues a new certificate. The root CA stays the same, so nothing has to be trusted again.
 
 ## 4) Caddy start/reload errors
 
