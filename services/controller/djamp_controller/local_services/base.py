@@ -161,8 +161,9 @@ class LocalService:
     def command(self, installation: Installation, folder: Path, runtime_dir: Path) -> List[str]:
         raise NotImplementedError
 
-    def is_ready(self, installation: Installation) -> bool:
-        """Whether the server answers its clients. An open port is not enough."""
+    def is_ready(self, installation: Installation, folder: Path) -> bool:
+        """Whether the server answers its clients. An open port is not enough. `folder` is
+        its data folder."""
         raise NotImplementedError
 
     def connection(self) -> Dict[str, Any]:
@@ -188,3 +189,7 @@ class LocalService:
     def missing_formulas(self, installations: Sequence[Installation]) -> Tuple[str, ...]:
         """What to ask Homebrew for to make this service complete."""
         return () if installations else self.formulas
+
+    def missing_size(self, formulas: Sequence[str]) -> Size:
+        """The space those need."""
+        return self.size

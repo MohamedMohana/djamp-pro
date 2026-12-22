@@ -91,7 +91,7 @@ class MySQLService(LocalService):
             *_SMALLER_FILES,
         ]
 
-    def is_ready(self, installation: Installation) -> bool:
+    def is_ready(self, installation: Installation, folder: Path) -> bool:
         # The server greets every client first. The fifth byte is the protocol version.
         try:
             with socket.create_connection((HOST, self.port), timeout=1) as client:

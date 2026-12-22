@@ -1,5 +1,4 @@
-/** Waits on the clock of the test. */
-export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+import { sleep } from './clock';
 
 /** The host rejects with the controller's raw JSON answer. */
 const refuse = (detail) => Promise.reject(JSON.stringify({ detail }));

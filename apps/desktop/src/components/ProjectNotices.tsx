@@ -23,7 +23,7 @@ interface StartCause {
    * What to change. `python` is for a project that needs another Python than the
    * one it was told to use, `uv` and `packages` are for one that uv could not help.
    */
-  fix?: 'module' | 'domain' | 'uv' | 'packages' | 'python';
+  fix?: 'module' | 'domain' | 'uv' | 'packages' | 'python' | 'databases';
 }
 
 /** Messages in which the technical part names the cause: log lines, or what uv or PostgreSQL said. */
@@ -39,8 +39,10 @@ function explainStart(message: string, usesUv: boolean, t: Messages['notices']):
     const offline = /Failed to (fetch|download)|error sending request|dns error/i.test(message);
     return offline ? { text: causes.offline } : { text: causes.environment, fix: 'packages' };
   }
-  if (/^PostgreSQL is not installed|^Postgres tools/.test(message)) return { text: causes.postgres };
-  if (/PostgreSQL|^psql: /.test(message) && !/Recent logs/.test(message)) return { text: causes.postgresFailed };
+  if (/^PostgreSQL is not installed|^Postgres tools/.test(message)) return { text: causes.postgres, fix: 'databases' };
+  if (/PostgreSQL|^psql: /.test(message) && !/Recent logs/.test(message)) {
+    return { text: causes.postgresFailed, fix: 'databases' };
+  }
   if (/conda/i.test(message) && !/Recent logs/.test(message)) return { text: causes.conda, fix: 'python' };
   if (/^(Custom (interpreter|runtime)|No Python interpreter)/.test(message)) {
     return { text: causes.interpreter, fix: 'python' };
@@ -61,6 +63,7 @@ interface ProjectNoticesProps {
   project: Project;
   condition: ProjectCondition;
   onOpenSettings: (tab: SettingsTab) => void;
+  onOpenDatabases: (id: string) => void;
   /** Opens a tab and puts the focus into one of its fields. */
   onEditField: (tab: ProjectTab, fieldId: string) => void;
   /** Makes a Conda project use uv, and starts it. */
@@ -72,6 +75,7 @@ export default function ProjectNotices({
   project,
   condition,
   onOpenSettings,
+  onOpenDatabases,
   onEditField,
   onSwitchToUv,
 }: ProjectNoticesProps) {
@@ -190,6 +194,11 @@ export default function ProjectNotices({
               {cause.fix === 'uv' && (
                 <Button size="sm" onClick={() => void open.page(INSTALL_UV_URL)}>
                   {words.installUv}
+                </Button>
+              )}
+              {cause.fix === 'databases' && (
+                <Button size="sm" onClick={() => onOpenDatabases('postgres')}>
+                  {words.openDatabases}
                 </Button>
               )}
               {cause.fix === 'module' && (

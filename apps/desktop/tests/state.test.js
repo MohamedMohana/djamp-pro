@@ -1,30 +1,10 @@
 import assert from 'node:assert/strict';
-import { mock, test } from 'node:test';
+import { test } from 'node:test';
 import { createPoller } from '../src/state/poller';
 import { createProjectStore } from '../src/state/projects';
 import { canEndStart, displayedStatus, mainAction, startWarnings } from '../src/state/status';
-import { createFakeController, sleep } from './fakeController';
-
-/** Lets time pass in small steps, so that everything that waits gets its turn in order. */
-async function pass(ms) {
-  for (let passed = 0; passed < ms; passed += 100) {
-    mock.timers.tick(Math.min(100, ms - passed));
-    for (let turn = 0; turn < 25; turn += 1) {
-      await Promise.resolve();
-    }
-  }
-}
-
-/** A test on a clock that only moves when it is told to. */
-const timed = (name, steps) =>
-  test(name, async () => {
-    mock.timers.enable({ apis: ['setTimeout'] });
-    try {
-      await steps();
-    } finally {
-      mock.timers.reset();
-    }
-  });
+import { pass, sleep, timed } from './clock';
+import { createFakeController } from './fakeController';
 
 /** Opens the store on a controller, and notes what the window would show of the first project. */
 async function open(options) {

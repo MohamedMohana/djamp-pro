@@ -1,5 +1,6 @@
 import type { AppSettings, CommandResult, Project, ProjectEnvironment } from '../types';
 import type { DjampApi } from './api';
+import { createMockLocalServices } from './mockLocalServices';
 
 /*
  * In-memory stand-in for the Tauri bridge, used when the UI runs in a plain
@@ -23,7 +24,6 @@ import type { DjampApi } from './api';
  *   long-start         a start installs the project's packages first, for 20 seconds
  *   install-fails      a start fails because the project's packages contradict each other
  *   offline            a start fails because packages cannot be downloaded
- *   no-postgres        a PostgreSQL project does not start because PostgreSQL is not installed
  *   unlisted-packages  a start works, and installs packages that the project does not list
  *   unknown-modules    a start works, but leaves out modules that no known package provides
  *   certificate-fails  a start works, but cannot create the project's certificate
@@ -36,6 +36,17 @@ import type { DjampApi } from './api';
  *   helper-fails       the DJAMP Helper is not installed; installing it fails
  *   no-ca              the root certificate is not trusted; installing it works
  *   ca-fails           the root certificate is not trusted; installing it fails
+ *   no-homebrew        Homebrew is missing, and so are all databases
+ *   db-none            no database is installed yet, so a PostgreSQL project does not start
+ *   db-old             PostgreSQL 14 is installed, which pgvector does not support
+ *   db-data            the PostgreSQL data needs a version that is not installed
+ *   db-crashed         PostgreSQL ended on its own
+ *   db-slow            PostgreSQL needs longer than usual to start
+ *   db-port            another program uses the port of MySQL
+ *   db-broken          MySQL is installed, but its program does not run
+ *   db-fails           every start of a database fails
+ *   db-install-fails   every installation of a database fails
+ *   db-disk-full       no database fits on the disk any more
  *
  * Another program always uses port 9000.
  */
@@ -291,6 +302,7 @@ export function createMockApi(): DjampApi {
     }
     return undefined;
   };
+  const localServices = createMockLocalServices({ is, delay, controller, refuse });
 
   /** Builds a project's uv environment the first time; later starts find it as it was. */
   const prepareEnvironment = async (project: Project): Promise<ProjectEnvironment> => {
@@ -357,13 +369,15 @@ export function createMockApi(): DjampApi {
   };
 
   const start = async (project: Project, wanted: () => boolean) => {
-    if (is('no-postgres') && project.database.type === 'postgres') {
-      await delay(500);
-      return refuse('PostgreSQL is not installed.');
-    }
     if (is('no-conda') && project.runtimeMode === 'conda') {
       await delay(500);
       return refuse('Conda runtime selected but `conda` is not in PATH');
+    }
+    if (project.database.type === 'postgres') {
+      const { state, problem } = await localServices.startLocalService('postgres');
+      if (state !== 'running') {
+        return refuse(problem?.message ?? 'PostgreSQL is not installed.');
+      }
     }
     failedLogs.delete(project.id);
     const environment = project.runtimeMode === 'uv' ? await prepareEnvironment(project) : undefined;
@@ -625,6 +639,7 @@ export function createMockApi(): DjampApi {
       return done('accepting connections');
     },
     getDatabaseAdminUrl: async (id) => ({ url: `http://127.0.0.1:8765/api/databases/${find(id).id}/admin?key=mock` }),
+    ...localServices,
     getLogs: async (id, source) => {
       await delay(180);
       const project = find(id);

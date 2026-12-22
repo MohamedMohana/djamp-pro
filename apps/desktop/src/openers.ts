@@ -13,6 +13,8 @@ export interface Openers {
   terminal: (project: Project) => Promise<void>;
   databaseShell: (project: Project) => Promise<void>;
   databaseAdmin: (project: Project) => Promise<void>;
+  /** A folder that belongs to no project. */
+  path: (folder: string, failure: string) => Promise<void>;
   /** A web page outside the app. Resolves with false when no browser opened. */
   page: (url: string) => Promise<boolean>;
 }
@@ -73,6 +75,7 @@ export function useOpeners(): Openers {
             toast.info(t.general.dbAdminManual, url);
           }
         }, t.general.dbAdminFailed),
+      path: (folder, failure) => attempt(() => api.openInBrowser(folder), failure),
       page: openPage,
     };
   }, [t, toast]);

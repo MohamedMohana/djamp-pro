@@ -57,6 +57,7 @@ Point it at a project folder and it detects the framework — `manage.py` + sett
 - 🔒 **Trusted local HTTPS** — a DJAMP-managed root CA issues per-domain certificates; Caddy serves TLS automatically.
 - ⚡ **Flexible runtimes** — `uv` (recommended), `conda`, system Python, or a custom interpreter path — per project.
 - 🐘 **Database wiring from `.env`** — reads `DB_*` / `DATABASE_URL`, and can create a missing PostgreSQL role/database for you.
+- 🗄️ **Databases, like in MAMP PRO** — run PostgreSQL (with pgvector), MySQL, Redis, Qdrant, Chroma, and OpenSearch from one screen, next to any database you already use. A missing one is installed with Homebrew when you press Install. [How it works](docs/SERVICES.md).
 - 🎛️ **One-click actions** — open the site, folder, VS Code, or a terminal from the toolbar; run migrate and collectstatic, or open the database shell and web admin, from the project's page.
 - 📜 **Unified logs** — Django, proxy (Caddy), and database output in one place.
 - 🔑 **Environment inspector** — view `.env` keys with sensitive values masked.
@@ -126,7 +127,7 @@ DJAMP PRO is a Tauri desktop shell talking to a local FastAPI sidecar, which orc
         ┌─────────────────┼─────────────────┐
         ▼                 ▼                 ▼
     Caddy Proxy      Django processes   Local DB services
-  (domains + TLS)     (per project)    (primarily Postgres)
+  (domains + TLS)     (per project)      (from Homebrew)
         │
         ▼
    Browser on your custom local domains (https://myapp.test)
@@ -193,7 +194,7 @@ For the PostgreSQL workflow it:
 - creates a missing role/database when needed, and
 - keeps a managed `.env` block aligned to the local host/port.
 
-PostgreSQL, MySQL, Redis, Qdrant, Chroma, and OpenSearch are installed with Homebrew. [Local services](docs/SERVICES.md) lists how to install them, their ports, and where their data is.
+You start PostgreSQL, MySQL, Redis, Qdrant, Chroma, and OpenSearch under **Databases** in the sidebar, and install them there with Homebrew. [Local services](docs/SERVICES.md) explains how to connect, and where their data is.
 
 **Web DB admin** opens in your browser from the project in the app, and requires the project to be running. Its address contains a key that changes every time DJAMP PRO starts, so open it from the app instead of bookmarking it.
 

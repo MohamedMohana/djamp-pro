@@ -26,10 +26,10 @@ Python Controller Sidecar (services/controller)
 
 ### 1) Desktop UI (`apps/desktop/src`)
 
-- One window: a toolbar (Start/Stop and the ways to open a project), a sidebar (projects and services), and the selected project's settings in tabs
+- One window: a toolbar (Start/Stop and the ways to open a project), a sidebar (projects and services), and the settings of the selected project or database in tabs
 - Add project flow (recognizes the framework in the chosen folder)
 - App settings: proxy, domains, helper, root certificate, theme, language
-- `src/state` holds one store for projects and one for services. Each asks the controller again when its last answer is in, so calls never overlap, and turns the answers into the states the window shows
+- `src/state` holds one store for projects, one for databases, and one for the proxy, helper, and root certificate. Each asks the controller again when its last answer is in, so calls never overlap, and turns the answers into the states the window shows
 - Calls Tauri commands from `src/services/api.ts`
 - In a plain browser (`npm --prefix apps/desktop run dev`), `src/services/mock.ts` stands in for the host. `?mock=` in the address selects states that are hard to reach for real, such as `?mock=start-fails,no-helper`
 
@@ -67,7 +67,7 @@ Python Controller Sidecar (services/controller)
 - `manager.py` starts, stops, and watches the servers. They run in their own session and are never killed. A note in `services/.run/` with the process ID and start time lets the next controller take over a server that was left running.
 - `homebrew.py` runs `brew install` for a service when the user asks for it. The formulas are fixed in the code. A service that Homebrew does not have brings a recipe along, which goes into a collection (a "tap") that only exists in the user's Homebrew. Downloads go to a temporary folder and are deleted after the install.
 - `process_info.py` tells who listens on a port, so that a conflict can name the program.
-- `routes.py` is the API: `GET /api/services`, `POST /api/services/start` and `/stop` for the services that are switched on, and `start`, `stop`, `install`, and `logs` for a single one. Starting and stopping answer with the new state, also when it failed; the reason is in `problem` as a code with parameters, for translation.
+- `routes.py` is the API: `GET /api/services`, `POST /api/services/start` and `/stop` for all installed services, and `start`, `stop`, `install`, `logs`, and `PATCH` (the version, and whether it starts with the app) for a single one. Starting and stopping answer with the new state, also when it failed; the reason is in `problem` as a code with parameters, for translation.
 
 To add a service, write its module and add it to `catalog.py`.
 
@@ -86,7 +86,7 @@ Registry fields are persisted in JSON and include:
 - environment variable map
 - runtime status
 
-The settings also hold which local services are switched on, whether they start with the app, and the version chosen for each.
+The settings also hold which local services start with the app, and the version chosen for each.
 
 ## Security model
 
