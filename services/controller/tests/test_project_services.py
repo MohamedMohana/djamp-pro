@@ -253,12 +253,12 @@ def test_postgres_projects_keep_the_database_that_they_have(project) -> None:
     assert (found.name, found.username) == ("shop  # a comment", "ali")
 
 
-@pytest.mark.parametrize("password", ["two words", "a #b", "it's", "100%", "\"it's\" a\\b"])
-def test_values_with_special_characters_survive_the_env_file(project, password) -> None:
-    write_env(project, f"DATABASE_URL=mysql://ali:{quote(password)}@localhost:33069/shop")
+@pytest.mark.parametrize("value", ["two words", "a #b", "it's", "100%", "\"it's\" a\\b"])
+def test_values_with_special_characters_survive_the_env_file(project, value) -> None:
+    write_env(project, f"DATABASE_URL=mysql://ali:{quote(value)}@localhost:33069/shop")
     assert database._sync_managed_env_block(project, env_additions(project)).success
     _, block = database._read_dotenv(project)
-    assert database._dotenv_value(block["DB_PASSWORD"]) == password
+    assert database._dotenv_value(block["DB_PASSWORD"]) == value
 
 
 def test_mysqlclient_is_compiled_against_the_same_mysql(project, homebrew, manager) -> None:
@@ -329,8 +329,8 @@ def test_the_env_gets_only_what_it_lacks(project, homebrew, manager) -> None:
 
 def test_a_changed_password_works_and_the_earlier_one_too(project, homebrew, manager) -> None:
     programs = homebrew.add("mysql@8.4", "mysql", "8.4.13")
-    for password in ("", "first", "second"):
-        write_env(project, f"DB_PASSWORD={password}")
+    for value in ("", "first", "second"):
+        write_env(project, f"DB_PASSWORD={value}")
         assert start(project) == CommandResult(success=True)
         assert read_calls(programs / "mysql-calls")[-1]["stdin"].startswith(("SELECT 1", "ALTER USER"))
     # Two projects with the same user name do not lock each other out.
