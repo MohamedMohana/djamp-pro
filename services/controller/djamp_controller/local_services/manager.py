@@ -191,6 +191,9 @@ class ServiceManager:
 
     # What projects need
 
+    def port(self, service_id: str) -> int:
+        return self._records[service_id].service.port
+
     def program(self, service_id: str, name: str) -> Optional[str]:
         """The path of a client program such as `psql`, from the installation that the
         server runs from. Their versions then match."""

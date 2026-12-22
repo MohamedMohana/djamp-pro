@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import signal
+import socket
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +21,6 @@ except ImportError:  # Windows has no such limits.
     resource = None  # type: ignore[assignment]
 
 from ..paths import paths
-from ..processes import _is_port_open
 from ..subprocess_security import _run_blocking
 from .base import HOST
 
@@ -51,6 +51,12 @@ class Listener:
 
     pid: Optional[int]
     name: str
+
+
+def _is_port_open(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(0.25)
+        return sock.connect_ex(("127.0.0.1", int(port))) == 0
 
 
 def start_time(pid: int) -> Optional[str]:

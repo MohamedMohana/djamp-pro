@@ -69,6 +69,7 @@ const enMessages = {
     databaseTypes: {
       postgres: 'PostgreSQL',
       mysql: 'MySQL',
+      redis: 'Redis',
       none: 'None',
     },
     frameworks: {
@@ -450,6 +451,11 @@ const enMessages = {
     actions: 'Open with',
     adminPostgresOnly: 'DB Admin works with PostgreSQL projects only.',
     source: 'DJAMP PRO reads the database name, user and password from the project’s .env file.',
+    namedServer: 'The project’s .env file names this server, so it starts together with the project.',
+    otherServer: (name: string, own: string) =>
+      `The project’s .env file names this server, so DJAMP PRO leaves it alone. To use the ${name} that DJAMP PRO runs, which has its own data, change the address there to ${own}.`,
+    redisHint: 'For a cache or for Celery. It starts with the project.',
+    redisAddress: 'The project can read this address from REDIS_URL.',
     noneTitle: 'No managed database',
     noneText: 'This project uses SQLite or a database that you run yourself.',
   },
@@ -509,8 +515,14 @@ const enMessages = {
       conda: 'DJAMP PRO couldn’t use the Conda environment of this project. Check that Conda is installed and that the environment exists.',
       interpreter: 'DJAMP PRO couldn’t use the Python interpreter chosen for this project. Check that it still exists, or choose another.',
       managePy: 'The project folder no longer contains manage.py. If you moved the project, delete it here and add it again from its new folder.',
-      postgres: 'This project needs PostgreSQL, which isn’t installed yet. You can install it under Databases.',
-      postgresFailed: 'This project needs PostgreSQL, but DJAMP PRO couldn’t start it. The details say why.',
+      databaseMissing: (name: string) =>
+        `This project needs ${name}, which isn’t installed yet. You can install it under Databases.`,
+      databaseFailed: (name: string) =>
+        `This project needs ${name}, but DJAMP PRO couldn’t start it. The details say why.`,
+      databaseNotReady: (name: string) =>
+        `${name} is running, but DJAMP PRO couldn’t prepare this project’s database there. The details say why.`,
+      serverSilent: (name: string, address: string, own: string) =>
+        `The project’s .env file names a ${name} server at ${address}, which doesn’t answer. Start that server, or change the address there to ${own} to use the one that DJAMP PRO runs.`,
       appModule: 'The app module isn’t written correctly. It should look like main:app.',
       package: (name: string) => `The Python package ${iso(name)} is missing. Add it to the project’s requirements, then try again.`,
       packageElsewhere: (name: string) =>
@@ -522,6 +534,7 @@ const enMessages = {
     switchInstead: 'Or switch to uv, and DJAMP PRO installs what the project needs.',
     installUv: 'How to Install uv',
     openDatabases: 'Open Databases',
+    viewEnvironment: 'View Environment',
     changeModule: 'Change App Module',
     changePython: 'Change Python',
     changeDomain: 'Change Domain',
@@ -578,11 +591,15 @@ const enMessages = {
     databaseTitle: 'Database',
     databases: {
       postgres: 'DJAMP PRO runs it for you.',
-      mysql: 'DJAMP PRO runs it. You start it under Databases.',
+      mysql: 'DJAMP PRO runs it for you.',
       none: 'SQLite, or a database you run yourself.',
     },
-    databaseNote:
-      'DJAMP PRO reads the name, user and password from the project’s .env file, and adds a marked block there that points DB_HOST and DB_PORT to this Mac.',
+    databaseNotes: {
+      postgres:
+        'DJAMP PRO reads the name, user and password from the project’s .env file, and adds a marked block there that points DB_HOST and DB_PORT to this Mac.',
+      mysql:
+        'DJAMP PRO reads the name, user and password from the project’s .env file, and adds what is missing there in a marked block. If the file names a MySQL server of your own, the project keeps using that one.',
+    },
     moreOptions: 'More options',
     submit: 'Add Project',
     submitting: 'Adding…',
@@ -755,6 +772,7 @@ const arMessages: Messages = {
     databaseTypes: {
       postgres: 'PostgreSQL',
       mysql: 'MySQL',
+      redis: 'Redis',
       none: 'بدون',
     },
     frameworks: {
@@ -1159,6 +1177,11 @@ const arMessages: Messages = {
     actions: 'فتح بواسطة',
     adminPostgresOnly: 'تعمل إدارة قاعدة البيانات مع مشاريع PostgreSQL فقط.',
     source: `يقرأ DJAMP PRO اسم قاعدة البيانات والمستخدم وكلمة المرور من ملف ${ltr('.env')} الخاص بالمشروع.`,
+    namedServer: `يحدد ملف ${ltr('.env')} الخاص بالمشروع هذا الخادم، لذلك يعمل تلقائيًا مع تشغيل المشروع.`,
+    otherServer: (name: string, own: string) =>
+      `يحدد ملف ${ltr('.env')} الخاص بالمشروع هذا الخادم، لذلك لا يتدخل DJAMP PRO فيه. لاستخدام ${name} الذي يشغّله DJAMP PRO، وله بيانات خاصة به، غيّر العنوان في الملف إلى ${ltr(own)}.`,
+    redisHint: 'للذاكرة المؤقتة أو لاستخدامه مع Celery. يعمل تلقائيًا مع تشغيل المشروع.',
+    redisAddress: 'يمكن للمشروع قراءة هذا العنوان من REDIS_URL.',
     noneTitle: 'لا توجد قاعدة بيانات مُدارة',
     noneText: 'يستخدم هذا المشروع SQLite أو قاعدة بيانات تشغّلها بنفسك.',
   },
@@ -1218,8 +1241,14 @@ const arMessages: Messages = {
       conda: 'تعذّر على DJAMP PRO استخدام بيئة Conda الخاصة بالمشروع. تأكد من تثبيت Conda ومن وجود البيئة.',
       interpreter: 'تعذّر على DJAMP PRO استخدام مفسر Python المحدد لهذا المشروع. تأكد من أنه ما زال موجودًا، أو اختر غيره.',
       managePy: 'لم يعد مجلد المشروع يحتوي على manage.py. إذا نقلت المشروع، فاحذفه هنا وأضفه مرة أخرى من مجلده الجديد.',
-      postgres: 'يحتاج هذا المشروع إلى PostgreSQL، وهو غير مثبت بعد. يمكنك تثبيته من (قواعد البيانات).',
-      postgresFailed: 'يحتاج هذا المشروع إلى PostgreSQL، لكن تعذّر على DJAMP PRO تشغيله. توضّح التفاصيل السبب.',
+      databaseMissing: (name: string) =>
+        `يحتاج هذا المشروع إلى ${name}، وهو غير مثبت بعد. يمكنك تثبيته من (قواعد البيانات).`,
+      databaseFailed: (name: string) =>
+        `يحتاج هذا المشروع إلى ${name}، لكن تعذّر على DJAMP PRO تشغيله. توضّح التفاصيل السبب.`,
+      databaseNotReady: (name: string) =>
+        `يعمل ${name}، لكن تعذّر على DJAMP PRO تجهيز قاعدة بيانات هذا المشروع فيه. توضّح التفاصيل السبب.`,
+      serverSilent: (name: string, address: string, own: string) =>
+        `يحدد ملف ${ltr('.env')} الخاص بالمشروع خادم ${name} على العنوان ${ltr(address)}، لكنه لا يستجيب. شغّل ذلك الخادم، أو غيّر العنوان في الملف إلى ${ltr(own)} لاستخدام الخادم الذي يشغّله DJAMP PRO.`,
       appModule: 'وحدة التطبيق غير مكتوبة بشكل صحيح. يجب أن تكون مثل main:app.',
       package: (name: string) => `حزمة Python المسماة ${iso(name)} مفقودة. أضفها إلى متطلبات المشروع ثم حاول مرة أخرى.`,
       packageElsewhere: (name: string) =>
@@ -1231,6 +1260,7 @@ const arMessages: Messages = {
     switchInstead: 'أو انتقل إلى uv ليثبّت DJAMP PRO ما يحتاجه المشروع.',
     installUv: 'طريقة تثبيت uv',
     openDatabases: 'فتح قواعد البيانات',
+    viewEnvironment: 'عرض متغيرات البيئة',
     changeModule: 'تغيير وحدة التطبيق',
     changePython: 'تغيير Python',
     changeDomain: 'تغيير النطاق',
@@ -1287,10 +1317,13 @@ const arMessages: Messages = {
     databaseTitle: 'قاعدة البيانات',
     databases: {
       postgres: 'يشغّلها DJAMP PRO نيابة عنك.',
-      mysql: 'يشغّلها DJAMP PRO، وتبدأ تشغيلها من (قواعد البيانات).',
+      mysql: 'يشغّلها DJAMP PRO نيابة عنك.',
       none: 'SQLite، أو قاعدة بيانات تشغّلها بنفسك.',
     },
-    databaseNote: `يقرأ DJAMP PRO الاسم والمستخدم وكلمة المرور من ملف ${ltr('.env')} الخاص بالمشروع، ويضيف إليه كتلة مميزة توجّه DB_HOST وDB_PORT إلى هذا الجهاز.`,
+    databaseNotes: {
+      postgres: `يقرأ DJAMP PRO الاسم والمستخدم وكلمة المرور من ملف ${ltr('.env')} الخاص بالمشروع، ويضيف إليه كتلة مميزة توجّه DB_HOST وDB_PORT إلى هذا الجهاز.`,
+      mysql: `يقرأ DJAMP PRO الاسم والمستخدم وكلمة المرور من ملف ${ltr('.env')} الخاص بالمشروع، ويضيف إليه ما ينقصه في كتلة مميزة. وإذا كان الملف يحدد خادم MySQL خاصًا بك، يستمر المشروع في استخدامه.`,
+    },
     moreOptions: 'خيارات أخرى',
     submit: 'إضافة المشروع',
     submitting: 'جارٍ الإضافة…',

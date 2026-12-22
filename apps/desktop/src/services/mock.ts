@@ -1,4 +1,5 @@
-import type { AppSettings, CommandResult, Project, ProjectEnvironment } from '../types';
+import type { AppSettings, CommandResult, Project, ProjectEnvironment, ProjectService } from '../types';
+import { ownAddress } from '../utils/addresses';
 import type { DjampApi } from './api';
 import { createMockLocalServices } from './mockLocalServices';
 
@@ -28,6 +29,8 @@ import { createMockLocalServices } from './mockLocalServices';
  *   unknown-modules    a start works, but leaves out modules that no known package provides
  *   certificate-fails  a start works, but cannot create the project's certificate
  *   crashed            a running project no longer answers
+ *   own-servers        the MySQL project names a MySQL and a Redis of the user in its `.env`
+ *   own-server-silent  the same, but that MySQL does not answer, so the project does not start
  *   stop-fails         every stop fails
  *   proxy-down         projects run but the proxy does not
  *   ports-taken        another program holds ports 80 and 443; the second reload gets them
@@ -75,6 +78,12 @@ Traceback (most recent call last):
     import stripe
 ModuleNotFoundError: No module named 'stripe'`;
 
+const NO_SERVER = `# DJAMP PRO start
+Traceback (most recent call last):
+  File "/Users/dev/projects/storefront/main.py", line 9, in <module>
+    Base.metadata.create_all(engine)
+sqlalchemy.exc.OperationalError: (pymysql.err.OperationalError) (2003, "Can't connect to MySQL server on '127.0.0.1' ([Errno 61] Connection refused)")`;
+
 const CONFLICT = `  × No solution found when resolving dependencies:
   ╰─▶ Because django==4.2 depends on asgiref>=3.6.0,<4 and you require
       django==4.2, we can conclude that you require asgiref>=3.6.0,<4.
@@ -117,6 +126,20 @@ function makeProject(overrides: Partial<Project>): Project {
     appModule: '',
     ...overrides,
   };
+}
+
+/** The servers a project uses, as the controller finds them in its settings and its `.env`. */
+function servicesOf({ database, cache }: Project): ProjectService[] {
+  if (database.type === 'mysql' && is('own-servers', 'own-server-silent')) {
+    return [
+      { id: 'mysql', address: '127.0.0.1:3306', managed: false, named: true },
+      { id: 'redis', address: '127.0.0.1:6379', managed: false, named: true },
+    ];
+  }
+  const used = [database.type === 'mysql' && 'mysql', cache.type === 'redis' && 'redis'] as const;
+  return used
+    .filter((id): id is ProjectService['id'] => Boolean(id))
+    .map((id) => ({ id, address: ownAddress(id), managed: true, named: false }));
 }
 
 function sampleProjects(): Project[] {
@@ -203,7 +226,7 @@ export function createMockApi(): DjampApi {
   /** Ports that other programs use. */
   const taken = new Set([9000]);
   const startedAt = new Map<string, number>();
-  const failedLogs = new Set<string>();
+  const failedLogs = new Map<string, string>();
   /** Projects being started, each with a token for that one start. */
   const starting = new Map<string, symbol>();
   /** The uv environments that were built, and what building them wrote into the project's log. */
@@ -373,12 +396,15 @@ export function createMockApi(): DjampApi {
       await delay(500);
       return refuse('Conda runtime selected but `conda` is not in PATH');
     }
-    if (project.database.type === 'postgres') {
-      const { state, problem } = await localServices.startLocalService('postgres');
+    const services = servicesOf(project);
+    const needed = services.filter(({ managed }) => managed).map(({ id }) => id as string);
+    for (const id of project.database.type === 'postgres' ? ['postgres', ...needed] : needed) {
+      const { name, state, problem } = await localServices.startLocalService(id);
       if (state !== 'running') {
-        return refuse(problem?.message ?? 'PostgreSQL is not installed.');
+        return refuse(problem?.message ?? `${name} is not installed.`);
       }
     }
+    const silent = is('own-server-silent') && services.some(({ managed }) => !managed);
     failedLogs.delete(project.id);
     const environment = project.runtimeMode === 'uv' ? await prepareEnvironment(project) : undefined;
     if (!wanted()) {
@@ -389,10 +415,11 @@ export function createMockApi(): DjampApi {
     const { port } = project;
     processes.set(project.id, { port, answers: false });
     await delay(is('start-fails') ? 2_600 : 1_100);
-    if (is('start-fails') || !processes.has(project.id)) {
+    if (is('start-fails') || silent || !processes.has(project.id)) {
+      const log = silent ? NO_SERVER : TRACEBACK;
       processes.delete(project.id);
-      failedLogs.add(project.id);
-      return refuse(`Project failed to start. Recent logs:\n${TRACEBACK}`);
+      failedLogs.set(project.id, log);
+      return refuse(`Project failed to start. Recent logs:\n${log}`);
     }
     processes.set(project.id, { port, answers: true });
     startedAt.set(project.id, Date.now());
@@ -473,7 +500,7 @@ export function createMockApi(): DjampApi {
     getProjects: async () => {
       await controller();
       await delay(200);
-      return projects.map((project) => ({ ...project, status: status(project) }));
+      return projects.map((project) => ({ ...project, status: status(project), services: servicesOf(project) }));
     },
     addProject: async (project) => {
       await delay(500);
@@ -652,8 +679,9 @@ export function createMockApi(): DjampApi {
           ? 'LOG:  database system was shut down\nLOG:  database system is ready to accept connections\n'
           : '';
       }
-      if (failedLogs.has(id)) {
-        return TRACEBACK;
+      const failedLog = failedLogs.get(id);
+      if (failedLog) {
+        return failedLog;
       }
       const environmentLog = environmentLogs.get(id) ?? '';
       const since = startedAt.get(id);

@@ -142,45 +142,6 @@ def _never_finishes(command, timeout=None, **options):
 # --- starting ------------------------------------------------------------------
 
 
-@pytest.fixture
-def started(monkeypatch: pytest.MonkeyPatch):
-    """Everything a start does outside the environment, without doing it."""
-
-    class Process:
-        returncode = None
-        pid = 0
-
-        async def wait(self) -> int:
-            return 0
-
-    class Port:
-        """Closed until the server was spawned."""
-
-        open = False
-
-    async def spawn(*command, **options):
-        Port.open = True
-        return Process()
-
-    async def nothing(*args, **kwargs) -> CommandResult:
-        return CommandResult(success=True)
-
-    Port.open = False
-    monkeypatch.setattr(controller, "_is_port_open", lambda port: Port.open)
-    monkeypatch.setattr(controller, "_kill_processes_on_port", lambda port: None)
-    monkeypatch.setattr(controller, "_kill_stray_project_processes", lambda pattern: None)
-    monkeypatch.setattr(controller, "_ensure_server_package", lambda project: None)
-    monkeypatch.setattr(controller, "_build_server_command", lambda project: (["python"], {}))
-    monkeypatch.setattr(controller, "_generate_certificate", lambda *args: (_ for _ in ()).throw(RuntimeError()))
-    monkeypatch.setattr(controller, "_check_root_ca_status", lambda: {"installed": True})
-    monkeypatch.setattr(controller, "_sync_domains_for_registry", nothing)
-    monkeypatch.setattr(controller, "_reload_caddy", nothing)
-    monkeypatch.setattr(controller.asyncio, "create_subprocess_exec", spawn)
-    yield Port
-    controller.PROJECT_PROCESSES.clear()
-    assert not controller._STARTING
-
-
 def test_a_start_reports_the_environment(project: Project, started, monkeypatch) -> None:
     monkeypatch.setattr(controller, "_prepare_uv_environment", lambda project: READY)
     response = asyncio.run(controller.start_project(PROJECT_ID))

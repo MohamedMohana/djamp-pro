@@ -8,7 +8,6 @@ import re
 import shlex
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import time
@@ -19,14 +18,13 @@ from .domains import _project_domains
 from .environments import EnvironmentBuilder, describe, uv_environment_variables
 from .frameworks import find_manage_py, project_framework, validate_app_module
 from .models import (
-    MANAGED_MYSQL_PORT,
     MANAGED_POSTGRES_PORT,
-    MANAGED_REDIS_PORT,
     CommandResult,
     Project,
     ProjectEnvironment,
 )
 from .paths import ensure_dirs, paths, project_log_path
+from .project_services import package_build_environment, service_environment
 from .subprocess_security import _find_allowed_executable, _prepend_path_env, _run_blocking
 
 PROJECT_PROCESSES: Dict[str, Tuple[asyncio.subprocess.Process, Any]] = {}
@@ -62,12 +60,6 @@ def _spawn_background_task(coro: Any, label: str) -> None:
             )
 
     task.add_done_callback(_on_done)
-
-
-def _is_port_open(port: int) -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.25)
-        return sock.connect_ex(("127.0.0.1", int(port))) == 0
 
 
 def _kill_processes_on_port(port: int) -> None:
@@ -353,22 +345,7 @@ def _apply_djamp_project_env(project: Project, env: Dict[str, str]) -> Dict[str,
                 f"postgres://{project.database.username}:{project.database.password or ''}"
                 f"@127.0.0.1:{project.database.port or MANAGED_POSTGRES_PORT}/{project.database.name}"
             )
-    elif project.database.type == "mysql":
-        out["DB_NAME"] = project.database.name
-        out["DB_USER"] = project.database.username
-        out["DB_PASSWORD"] = project.database.password or ""
-        out["DB_HOST"] = "127.0.0.1"
-        out["DB_PORT"] = str(project.database.port or MANAGED_MYSQL_PORT)
-        if project.database.name and project.database.username:
-            out["DATABASE_URL"] = (
-                f"mysql://{project.database.username}:{project.database.password or ''}"
-                f"@127.0.0.1:{project.database.port or MANAGED_MYSQL_PORT}/{project.database.name}"
-            )
-
-    if project.cache.type == "redis":
-        out.setdefault("REDIS_HOST", "127.0.0.1")
-        out.setdefault("REDIS_PORT", str(project.cache.port or MANAGED_REDIS_PORT))
-
+    out.update(service_environment(project))
     return out
 
 
@@ -443,7 +420,7 @@ def _prepare_uv_environment(project: Project) -> ProjectEnvironment:
         directories=_project_directories(project),
         python=_platform_python(project),
         uv=uv_bin,
-        env=uv_environment_variables(_inherited_env()),
+        env=uv_environment_variables({**package_build_environment(project), **_inherited_env()}),
         run=lambda command, cwd, env: _run_blocking(command, cwd, env),
         load=lambda: _load_app(project),
         previous=lambda: _previous_environments(project),

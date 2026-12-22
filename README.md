@@ -43,7 +43,7 @@ Point it at a project folder and it detects the framework — `manage.py` + sett
 | Real domains (`myapp.test`) | Hand-edit `/etc/hosts` + a proxy | Managed automatically |
 | Trusted local HTTPS | DIY certs & browser warnings | Local root CA + per-domain certs |
 | Serve on ports 80/443 | `sudo` every time | One-time helper, MAMP-style |
-| Database setup | Create role/DB by hand | Reads `.env`, auto-provisions Postgres |
+| Database setup | Create role/DB by hand | Reads `.env`, auto-provisions PostgreSQL or MySQL |
 | migrate / collectstatic / shell | Retype terminal commands | One click per project |
 | Logs | Scattered across terminals | Unified Django / proxy / DB tabs |
 
@@ -56,7 +56,7 @@ Point it at a project folder and it detects the framework — `manage.py` + sett
 - 🌐 **Domain-first workflow** — per-project primary domain + aliases (e.g. `myapp.test`, `api.myapp.test`), synced into `/etc/hosts` behind a scoped managed block.
 - 🔒 **Trusted local HTTPS** — a DJAMP-managed root CA issues per-domain certificates; Caddy serves TLS automatically.
 - ⚡ **Flexible runtimes** — `uv` (recommended), `conda`, system Python, or a custom interpreter path — per project.
-- 🐘 **Database wiring from `.env`** — reads `DB_*` / `DATABASE_URL`, and can create a missing PostgreSQL role/database for you.
+- 🐘 **Database wiring from `.env`** — PostgreSQL, MySQL, and Redis start together with the projects that use them. DJAMP PRO reads `DB_*` / `DATABASE_URL` and creates a missing database and user for you.
 - 🗄️ **Databases, like in MAMP PRO** — run PostgreSQL (with pgvector), MySQL, Redis, Qdrant, Chroma, and OpenSearch from one screen, next to any database you already use. A missing one is installed with Homebrew when you press Install. [How it works](docs/SERVICES.md).
 - 🎛️ **One-click actions** — open the site, folder, VS Code, or a terminal from the toolbar; run migrate and collectstatic, or open the database shell and web admin, from the project's page.
 - 📜 **Unified logs** — Django, proxy (Caddy), and database output in one place.
@@ -188,13 +188,15 @@ docs/                    # Architecture, build, install, FAQ, troubleshooting
 
 DJAMP PRO reads DB credentials from a project's `.env` when present: `DB_NAME`, `DB_USER`, `DB_PASSWORD`, or `DATABASE_URL`.
 
-For the PostgreSQL workflow it:
+When a project that uses PostgreSQL or MySQL starts, DJAMP PRO:
 
-- routes to a managed local Postgres service, which runs next to your own on port 54329,
-- creates a missing role/database when needed, and
+- starts its own server for it, which runs next to yours: PostgreSQL on port 54329, MySQL on port 33069,
+- creates a missing database and user when needed, and
 - keeps a managed `.env` block aligned to the local host/port.
 
-You start PostgreSQL, MySQL, Redis, Qdrant, Chroma, and OpenSearch under **Databases** in the sidebar, and install them there with Homebrew. [Local services](docs/SERVICES.md) explains how to connect, and where their data is.
+Redis starts with a project too, once you switch it on for that project. If the `.env` names a MySQL or Redis of your own, the project keeps using that one. [Databases of your projects](docs/SERVICES.md#databases-of-your-projects) has the details.
+
+You install PostgreSQL, MySQL, Redis, Qdrant, Chroma, and OpenSearch with Homebrew under **Databases** in the sidebar, where you can also start and stop them yourself. [Local services](docs/SERVICES.md) explains how to connect, and where their data is.
 
 **Web DB admin** opens in your browser from the project in the app, and requires the project to be running. Its address contains a key that changes every time DJAMP PRO starts, so open it from the app instead of bookmarking it.
 

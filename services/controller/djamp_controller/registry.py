@@ -75,6 +75,7 @@ def _scrub_project_for_storage(project: Project) -> Project:
         pass
     # environmentVars may contain secrets; for MVP we don't persist them.
     cleaned.environmentVars = {}
+    cleaned.services = []
     return cleaned
 
 

@@ -158,7 +158,6 @@ from .processes import (  # noqa: F401 -- some names are re-exported for compati
     _ensure_uv_runtime,
     _find_manage_py,
     _inherited_env,
-    _is_port_open,
     _kill_processes_on_port,
     _kill_stray_project_processes,
     _platform_python,
@@ -187,7 +186,6 @@ from .database import (  # noqa: F401 -- some names are re-exported for compatib
     _dotenv_path,
     _ensure_postgres_db_and_role,
     _extract_db_from_dotenv,
-    _hydrate_project_db_from_dotenv,
     _is_sensitive_env_key,
     _mask_sensitive_env_value,
     _parse_dotenv_file,
@@ -204,7 +202,16 @@ from .database import (  # noqa: F401 -- some names are re-exported for compatib
 from .local_access import LocalRequestsOnly
 from .local_services.base import service_env
 from .local_services.catalog import MANAGER
+from .local_services.process_info import _is_port_open
 from .local_services.routes import open_services, router as services_router
+from .project_services import (
+    env_additions,
+    hydrate_database,
+    mysql_server,
+    package_build_environment,
+    services_of,
+    start_services,
+)
 
 
 def _require_project_id(project_id: str) -> str:
@@ -389,7 +396,8 @@ async def get_projects() -> List[Project]:
     for project in refreshed.projects:
         candidate = project.model_copy(deep=True)
         try:
-            candidate = _hydrate_project_db_from_dotenv(candidate)
+            candidate = hydrate_database(candidate)
+            candidate.services = services_of(candidate)
         except Exception:
             pass
         try:
@@ -426,7 +434,7 @@ async def add_project(payload: AddProjectPayload) -> Project:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     # Make DB credentials consistent with the project .env (common in Django projects).
     try:
-        project = _hydrate_project_db_from_dotenv(project)
+        project = hydrate_database(project)
     except Exception:
         pass
     project = _normalize_project_paths(project)
@@ -488,7 +496,7 @@ async def patch_project(project_id: str, payload: Dict[str, Any]) -> Project:
                 except Exception as exc:
                     raise HTTPException(status_code=400, detail=str(exc)) from exc
                 try:
-                    candidate = _hydrate_project_db_from_dotenv(candidate)
+                    candidate = hydrate_database(candidate)
                 except Exception:
                     pass
                 updated = candidate
@@ -732,7 +740,7 @@ async def _start_project(project_id: str, token: object) -> Dict[str, Any]:
 
     # Keep DB credentials aligned with the project's .env to match typical Django workflows.
     try:
-        hydrated = _hydrate_project_db_from_dotenv(project)
+        hydrated = hydrate_database(project)
         if hydrated.model_dump() != project.model_dump():
             project = hydrated
             await _update_project(registry, project)
@@ -775,6 +783,7 @@ async def _start_project(project_id: str, token: object) -> Dict[str, Any]:
                 "DB_USER": db_user,
                 "DB_PASSWORD": db_password,
                 "DATABASE_URL": project.environmentVars["DATABASE_URL"],
+                **env_additions(project),
             },
         )
         if not env_sync.success:
@@ -792,6 +801,18 @@ async def _start_project(project_id: str, token: object) -> Dict[str, Any]:
             project.status = "error"
             await _update_project(registry, project)
             raise HTTPException(status_code=500, detail=db_ready.error or "Failed to prepare Postgres database")
+
+    # The same for MySQL and Redis, unless the project uses a server of the user's own.
+    stored = _get_project_or_404(await read_registry(), project_id)
+    services = await start_services(project)
+    # The first start of a server takes a while. The project can be changed meanwhile.
+    project = await _with_edits_since(project, stored)
+    if _STARTING.get(project_id) is not token:
+        raise HTTPException(status_code=409, detail="The project was stopped while it was starting.")
+    if not services.success:
+        project.status = "error"
+        await _update_project(registry, project)
+        raise HTTPException(status_code=500, detail=services.error)
 
     environment: Optional[ProjectEnvironment] = None
     if project.runtimeMode == "uv":
@@ -1462,7 +1483,7 @@ async def install_dependencies(payload: InstallDependenciesPayload) -> CommandRe
         _run_blocking,
         [prefix[0], "-m", "pip", "install", "-r", str(req)],
         Path(project.path),
-        _inherited_env(),
+        {**package_build_environment(project), **_inherited_env()},
     )
 
 
@@ -1501,19 +1522,26 @@ async def open_db_shell(project_id: str) -> Dict[str, str]:
         )
         return {"message": cmd}
 
-    if project.database.type == "mysql":
-        db_name = project.database.name or "mysql"
-        db_user = project.database.username or "root"
-        db_password = project.database.password or ""
-        db_port = project.database.port or MANAGED_MYSQL_PORT
-        mysql = _service_tool("mysql", "mysql") or "mysql"
+    server = mysql_server(project)
+    if server and project.database.type == "mysql":
+        # Which can be the user's own, if the project uses that one.
+        address = server.address
+        if address.host.startswith("/"):
+            where = f"-S {shlex.quote(address.host)}"
+        else:
+            # With `localhost` the client would ignore the port.
+            host = "127.0.0.1" if address.host == "localhost" else address.host
+            where = f"-h {shlex.quote(host)} -P {shlex.quote(address.port)}"
+        mysql = shlex.quote(_service_tool("mysql", "mysql") or "mysql")
+        if server.managed:
+            # A login in the user's my.cnf is for the user's own server.
+            mysql += " --no-defaults"
         # Pass the password via MYSQL_PWD instead of -p<password> so it does
         # not show up in the process list for the lifetime of the session.
         cmd = (
             f"cd {shlex.quote(project.path)} && "
-            f"MYSQL_PWD={shlex.quote(db_password)} {shlex.quote(mysql)} "
-            f"-h 127.0.0.1 -P {int(db_port)} -u {shlex.quote(db_user)} "
-            f"{shlex.quote(db_name)}"
+            f"MYSQL_PWD={shlex.quote(address.password)} {mysql} "
+            f"{where} -u {shlex.quote(address.user or 'root')} -D {shlex.quote(address.name or 'mysql')}"
         )
         return {"message": cmd}
 
