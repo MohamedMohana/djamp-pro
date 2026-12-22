@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..subprocess_security import _run_blocking
-from .base import HOST, Installation, LocalService, ServiceProblem, service_env
+from .base import HOST, Installation, LocalService, ServiceProblem, Size, service_env
 
 # The longest path macOS accepts for a Unix socket is 103 bytes.
 _MAX_SOCKET_PATH = 103
@@ -29,6 +29,7 @@ class MySQLService(LocalService):
     program = "mysqld"
     kegs = ("mysql", "mysql@*")
     formulas = ("mysql@8.4",)
+    size = Size(download=135, disk=460)
     # It writes cached changes to disk before it exits.
     stop_timeout = 60.0
     data_tied_to_series = True

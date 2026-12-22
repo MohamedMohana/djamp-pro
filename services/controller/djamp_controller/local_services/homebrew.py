@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
@@ -80,6 +82,7 @@ class HomebrewInstaller:
             current = self._jobs.get(service.id)
             if current is not None and current.running:
                 return
+            _refuse_without_space(brew, service)
             job = _Job(formulas, service_log_path(f"{service.id}-install"))
             self._jobs[service.id] = job
         threading.Thread(
@@ -132,28 +135,56 @@ class HomebrewInstaller:
         if service.recipe:
             _write_recipe(brew, service, env)
         job.log.parent.mkdir(parents=True, exist_ok=True)
-        with open(job.log, "wb") as log:
-            log.write(f"$ {install_command(job.formulas)}\n".encode("utf-8"))
-            log.flush()
-            job.process = subprocess.Popen(
-                command,
-                cwd=str(home),
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                # Its own group, so that cancelling reaches the downloads it starts.
-                start_new_session=True,
-            )
-        if job.cancelled:
-            _interrupt(job)
-        exit_code = job.process.wait()
+        # Homebrew keeps what it downloaded for months. Here it goes into a folder that is
+        # deleted afterwards, because it can be as large as the program itself.
+        with tempfile.TemporaryDirectory(prefix="djamp-homebrew-") as downloads:
+            _share_package_list(brew, Path(downloads), env)
+            env["HOMEBREW_CACHE"] = downloads
+            with open(job.log, "wb") as log:
+                log.write(f"$ {install_command(job.formulas)}\n".encode("utf-8"))
+                log.flush()
+                job.process = subprocess.Popen(
+                    command,
+                    cwd=str(home),
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    # Its own group, so that cancelling reaches the downloads it starts.
+                    start_new_session=True,
+                )
+            if job.cancelled:
+                _interrupt(job)
+            exit_code = job.process.wait()
         if job.cancelled:
             return
         if exit_code != 0:
             raise _install_failed(job, _errors(job.log))
         if service.missing_formulas(find_installations(service)):
             raise _install_failed(job, f"Homebrew finished, but {service.name} was not found.")
+
+
+def _refuse_without_space(brew: Path, service: LocalService) -> None:
+    free = shutil.disk_usage(brew.parent).free // 1_000_000
+    # Both at the same time: a download is deleted after it was installed.
+    needed = service.size.download + service.size.disk
+    if free < needed:
+        raise ServiceProblem(
+            "disk_full",
+            f"{service.name} needs about {needed} MB, but only {free} MB are free on this Mac.",
+            needed=needed,
+            free=free,
+        )
+
+
+def _share_package_list(brew: Path, downloads: Path, env: Dict[str, str]) -> None:
+    """Let Homebrew go on using its list of packages and its own compiled code, which it
+    would download and build again in an empty folder."""
+    usual = _run_blocking([str(brew), "--cache"], paths()["home"], env, timeout=60)
+    for name in ("api", "bootsnap"):
+        shared = Path(usual.output.strip()) / name
+        if usual.success and shared.is_absolute() and shared.is_dir():
+            (downloads / name).symlink_to(shared)
 
 
 def _write_recipe(brew: Path, service: LocalService, env: Dict[str, str]) -> None:
