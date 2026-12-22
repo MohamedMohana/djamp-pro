@@ -96,6 +96,8 @@ A project uses PostgreSQL or MySQL if you chose it when you added the project. R
 
 The variables are also added to the `.env`, in a marked block at its end, so that commands in your own terminal find the same databases. For MySQL and Redis the block only contains what your own lines do not say. If those use other names, such as `MYSQL_DATABASE`, the project gets these too.
 
+If your own lines call DJAMP PRO's MySQL `localhost`, the block repeats them with `127.0.0.1`. For `localhost`, MySQL's own library ignores the port and connects to the usual MySQL of your Mac instead. Lines that name another server stay as they are.
+
 When the project stops, its databases keep running, because other projects may use them.
 
 ### Your own MySQL or Redis
