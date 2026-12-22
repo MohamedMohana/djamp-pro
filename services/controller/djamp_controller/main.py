@@ -192,12 +192,15 @@ from .database import (  # noqa: F401 -- some names are re-exported for compatib
     _render_postgres_admin_html,
     _render_psql_result_table,
     _run_postgres_query_text,
-    _service_binary,
+    _service_tool,
     _start_service,
     _stop_service,
     _sync_managed_env_block,
     _validate_simple_identifier,
 )
+from .local_services.base import service_env
+from .local_services.catalog import MANAGER
+from .local_services.routes import open_services, router as services_router
 
 
 def _require_project_id(project_id: str) -> str:
@@ -268,7 +271,7 @@ def _startup_controller() -> None:
 
 
 async def _shutdown_controller() -> None:
-    for project_id in list(PROJECT_PROCESSES.keys()):
+    async def stop_tracked_project(project_id: str) -> None:
         proc, handle = PROJECT_PROCESSES.pop(project_id)
         if proc.returncode is None:
             await _terminate_process(proc)
@@ -276,6 +279,14 @@ async def _shutdown_controller() -> None:
             handle.close()
         except Exception:
             pass
+
+    # Side by side, because the desktop app ends the controller after three seconds and
+    # the databases have to be told to stop before that.
+    await asyncio.gather(
+        *(stop_tracked_project(project_id) for project_id in list(PROJECT_PROCESSES.keys())),
+        return_exceptions=True,
+    )
+    await asyncio.to_thread(MANAGER.begin_shutdown)
 
     for service in list(SERVICE_PROCESSES.keys()):
         proc, handle = SERVICE_PROCESSES.pop(service)
@@ -304,10 +315,14 @@ async def _shutdown_controller() -> None:
     except Exception:
         pass
 
+    # Last, so that a database that needs longer does not hold up the steps above.
+    await asyncio.to_thread(MANAGER.finish_shutdown, 8.0)
+
 
 @asynccontextmanager
 async def app_lifespan(_app: FastAPI):
     _startup_controller()
+    _spawn_background_task(open_services(), "open-services")
     try:
         yield
     finally:
@@ -343,6 +358,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(services_router)
 
 
 @app.get("/")
@@ -1031,6 +1047,10 @@ async def get_settings() -> AppSettings:
 @app.patch("/api/settings", response_model=AppSettings)
 async def patch_settings(payload: Dict[str, Any]) -> AppSettings:
     updated: Optional[AppSettings] = None
+    # These change through /api/services. A settings screen that saves everything it
+    # loaded earlier must not undo that.
+    owned_by_services = ("enabledServices", "serviceVersions")
+    payload = {key: value for key, value in payload.items() if key not in owned_by_services}
 
     def mutator(registry: Registry) -> Registry:
         nonlocal updated
@@ -1253,13 +1273,19 @@ async def test_database_connection(project_id: str) -> CommandResult:
         return CommandResult(success=True, output="Using unmanaged database (likely SQLite)")
 
     if db_type == "postgres":
-        cmd = ["pg_isready", "-h", "127.0.0.1", "-p", str(project.database.port or 54329), "-d", "postgres"]
+        tool = _service_tool("postgres", "pg_isready") or "pg_isready"
+        cmd = [tool, "-h", "127.0.0.1", "-p", str(project.database.port or 54329), "-d", "postgres"]
     elif db_type == "mysql":
-        cmd = ["mysqladmin", "ping", "-h", "127.0.0.1", "-P", str(project.database.port or 33069)]
+        tool = _service_tool("mysql", "mysqladmin") or "mysqladmin"
+        # Without the user's own MySQL settings, which belong to another server.
+        cmd = [tool, "--no-defaults", "-h", "127.0.0.1", "-P", str(project.database.port or 33069), "-u", "root", "ping"]
     else:
-        cmd = ["redis-cli", "-p", str(project.cache.port or 6389), "ping"]
+        tool = _service_tool("redis", "redis-cli") or "redis-cli"
+        cmd = [tool, "-p", str(project.cache.port or 6389), "ping"]
 
-    return await asyncio.to_thread(_run_blocking, cmd, Path(project.path))
+    # With a limit, because a client waits very long when another kind of server answers.
+    env = service_env(Path(tool).parent)
+    return await asyncio.to_thread(_run_blocking, cmd, Path(project.path), env, timeout=10)
 
 @app.get("/api/databases/{project_id}/admin-url")
 async def get_database_admin_url(project_id: str) -> Dict[str, str]:
@@ -1434,10 +1460,12 @@ async def open_db_shell(project_id: str) -> Dict[str, str]:
         db_user = project.database.username or "postgres"
         db_password = project.database.password or ""
         db_port = project.database.port or MANAGED_POSTGRES_PORT
+        # Homebrew does not put every version on the user's PATH.
+        psql = _service_tool("postgres", "psql") or "psql"
         cmd = (
             f"cd {shlex.quote(project.path)} && "
-            f"PGPASSWORD={shlex.quote(db_password)} "
-            f"psql -h 127.0.0.1 -p {int(db_port)} -U {shlex.quote(db_user)} -d {shlex.quote(db_name)}"
+            f"PGPASSWORD={shlex.quote(db_password)} {shlex.quote(psql)} "
+            f"-h 127.0.0.1 -p {int(db_port)} -U {shlex.quote(db_user)} -d {shlex.quote(db_name)}"
         )
         return {"message": cmd}
 
@@ -1446,12 +1474,13 @@ async def open_db_shell(project_id: str) -> Dict[str, str]:
         db_user = project.database.username or "root"
         db_password = project.database.password or ""
         db_port = project.database.port or MANAGED_MYSQL_PORT
+        mysql = _service_tool("mysql", "mysql") or "mysql"
         # Pass the password via MYSQL_PWD instead of -p<password> so it does
         # not show up in the process list for the lifetime of the session.
         cmd = (
             f"cd {shlex.quote(project.path)} && "
-            f"MYSQL_PWD={shlex.quote(db_password)} "
-            f"mysql -h 127.0.0.1 -P {int(db_port)} -u {shlex.quote(db_user)} "
+            f"MYSQL_PWD={shlex.quote(db_password)} {shlex.quote(mysql)} "
+            f"-h 127.0.0.1 -P {int(db_port)} -u {shlex.quote(db_user)} "
             f"{shlex.quote(db_name)}"
         )
         return {"message": cmd}

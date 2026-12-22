@@ -188,9 +188,11 @@ DJAMP PRO reads DB credentials from a project's `.env` when present: `DB_NAME`, 
 
 For the PostgreSQL workflow it:
 
-- routes to a managed local Postgres service,
+- routes to a managed local Postgres service, which runs next to your own on port 54329,
 - creates a missing role/database when needed, and
 - keeps a managed `.env` block aligned to the local host/port.
+
+PostgreSQL, MySQL, Redis, Qdrant, Chroma, and OpenSearch are installed with Homebrew. [Local services](docs/SERVICES.md) lists how to install them, their ports, and where their data is.
 
 **Web DB admin** is exposed on the project domain (path-style routing: `/phpmyadmin/`, `/phpMyAdmin/`, `/phpMyAdmin5/`) and requires the project to be running.
 
@@ -211,6 +213,7 @@ Key files:
 - `registry.json` — project registry
 - `certs/` — generated certificates
 - `caddy/Caddyfile` — proxy config
+- `services/` — databases ([details](docs/SERVICES.md#where-the-data-is))
 - `logs/django/`, `logs/proxy/`, `logs/database/` — per-source logs
 
 </details>
@@ -290,6 +293,7 @@ Releases follow semantic tags (`vMAJOR.MINOR.PATCH`); see the [Releases page](ht
 | [Quickstart (5 min)](docs/QUICKSTART_5_MIN.md) | Fastest path from clone to a running project |
 | [macOS install](docs/INSTALL_MACOS.md) | Requirements, first launch, and setup on macOS |
 | [Python environments](docs/PYTHON_ENVIRONMENTS.md) | How each project gets its packages and its Python |
+| [Local services](docs/SERVICES.md) | PostgreSQL, MySQL, Redis, Qdrant, Chroma, and OpenSearch: installing, connecting, and where the data is |
 | [Architecture](docs/ARCHITECTURE.md) | How the desktop app, sidecar, and helper fit together |
 | [Build](docs/BUILD.md) | Building and packaging installers |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) · [FAQ](docs/FAQs.md) | Fixes and common questions |

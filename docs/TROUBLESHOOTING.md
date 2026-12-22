@@ -34,13 +34,17 @@ On macOS, install the DJAMP Helper from **Settings** (see [`INSTALL_MACOS.md`](I
 - Confirm ports are available (80/443 by default).
 - Check proxy logs under app data `logs/proxy`.
 
-## 5) Database service won’t start
+## 5) Database service won't start
 
-- Ensure binaries exist in `PATH`:
-  - `postgres`
-  - `mysqld`
-  - `redis-server`
-- Review logs under app data `logs/database`.
+The message says what is wrong. The usual causes:
+
+- **Not installed**: install it with Homebrew; see [Local services](SERVICES.md#where-the-programs-come-from).
+- **The port is used by another program**: the message names it. DJAMP PRO does not stop programs it did not start. Quit it yourself, then try again.
+- **"Installed but does not run"**: Homebrew programs can break when a library they use was upgraded or removed. Reinstall the program, for example with `brew reinstall mysql@8.4`.
+- **"The data folder was created by ..."**: the version that created your databases is no longer installed. Install it again.
+- **"The folder is not empty"**: `services/postgres` or `services/mysql` contains files that are not a database. Move them somewhere else.
+
+The full log is in `logs/database/` in the app data folder, for example `postgres.log`.
 
 ## 6) Runtime mode issues
 

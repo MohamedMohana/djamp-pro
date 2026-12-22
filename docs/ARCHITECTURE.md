@@ -18,7 +18,7 @@ Python Controller Sidecar (services/controller)
         +--> Django process supervision
         +--> Domain + cert orchestration
         +--> Caddy config generation/reload
-        +--> DB service start/stop hooks
+        +--> Local services (PostgreSQL, MySQL, Redis, Qdrant, Chroma, OpenSearch)
         +--> Registry + logs
 ```
 
@@ -49,6 +49,7 @@ Python Controller Sidecar (services/controller)
 - Manages cert creation + root CA status/install calls
 - Generates managed hosts mappings and Caddy config
 - Exposes log retrieval and utility endpoints
+- Runs local databases (`djamp_controller/local_services`), see below
 
 ### 4) Privileged helper (`services/priv-helper`)
 
@@ -56,6 +57,21 @@ Python Controller Sidecar (services/controller)
 - Runs as `root` under launchd (`com.djamp.pro.helperd`) once the user installs it from Settings; the controller talks to it over a UNIX socket
 - A packaged app ships it prebuilt in `Contents/Resources/helper/`; a checkout builds it with `cargo` when it is installed
 - Installing asks for an administrator password. The approved command contains the SHA-256 of each file, and `root` installs only its own copies, after checking them against those values
+
+## Local services
+
+`djamp_controller/local_services` runs databases that Homebrew installed. What a service is stands in one small module each (`postgres.py`, `mysql.py`, `redis.py`, `qdrant.py`, `chroma.py`, `opensearch.py`): its program, arguments, readiness check, and stop signal. The rest is the same for all of them:
+
+- `programs.py` finds the installed copies in Homebrew's `opt` folders and on `PATH`.
+- `folders.py` decides which copy runs on which data folder. PostgreSQL and MySQL data is tied to the version that created it. A new data folder is filled next to its final place and then renamed, so an interrupted first start leaves no half database.
+- `manager.py` starts, stops, and watches the servers. They run in their own session and are never killed. A note in `services/.run/` with the process ID and start time lets the next controller take over a server that was left running.
+- `homebrew.py` runs `brew install` for a service when the user asks for it. The formulas are fixed in the code. A service that Homebrew does not have brings a recipe along, which goes into a collection (a "tap") that only exists in the user's Homebrew. Downloads go to a temporary folder and are deleted after the install.
+- `process_info.py` tells who listens on a port, so that a conflict can name the program.
+- `routes.py` is the API: `GET /api/services`, `POST /api/services/start` and `/stop` for the services that are switched on, and `start`, `stop`, `install`, and `logs` for a single one. Starting and stopping answer with the new state, also when it failed; the reason is in `problem` as a code with parameters, for translation.
+
+To add a service, write its module and add it to `catalog.py`.
+
+When the controller quits, it stops the projects first and then signals all databases. The desktop app allows three seconds for that; a database that needs longer finishes on its own.
 
 ## Data model
 
@@ -70,6 +86,8 @@ Registry fields are persisted in JSON and include:
 - environment variable map
 - runtime status
 
+The settings also hold which local services are switched on, whether they start with the app, and the version chosen for each.
+
 ## Security model
 
 - Default execution is least-privilege.
@@ -77,6 +95,7 @@ Registry fields are persisted in JSON and include:
 - Domain mappings are constrained to managed block markers.
 - Local certificates are generated from a local root CA only.
 - Public-domain override support is local-only and can still be impacted by browser policy/HSTS.
+- Local services listen on `127.0.0.1` only. Requests that change them are refused when they come from a website.
 
 ## Runtime directories
 
@@ -90,6 +109,6 @@ Typical contents:
 - `registry.json`
 - `logs/`
 - `certs/`
-- `services/`
+- `services/` (databases, see [Local services](SERVICES.md))
 - `caddy/`
 
