@@ -5,13 +5,15 @@
 
 The tests of the controller use stand-ins for Homebrew and the databases. This script
 uses the real ones, through the controller's own API: it installs each service with
-Homebrew, starts it, stores something, asks for it, and asks again after a restart. Then
-it kills the controller, lets the next one take over the servers, and quits that one.
+Homebrew, starts it, stores something, asks for it, and asks again after a restart. A
+Django project that keeps its data in MySQL and Redis has to start them by itself. Then
+the script kills the controller, lets the next one take over the servers, and quits it.
 
-It installs software, so without --install it only checks services that are installed.
+It installs software, so without --install it only checks services that are installed, and
+the project gets packages that uv downloaded before.
 With --controller it runs a packed controller, like the one inside the app, instead of the
-source code. The "Local services" workflow does both on GitHub's Macs. All data goes to a
-temporary folder, and the user's own databases are not touched.
+source code. The "Local services" workflow does both on GitHub's Macs. All data goes to
+temporary folders, and the user's own databases are not touched.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -183,6 +186,49 @@ QUESTIONS: dict[str, Questions] = {
 }
 
 
+# A project that keeps the text in MySQL and Redis. It finds both through the variables that
+# DJAMP PRO gives it.
+PROJECT = {
+    ".env": "DB_PASSWORD='two words'",
+    "manage.py": """
+import sys
+from django.core.management import execute_from_command_line
+execute_from_command_line(sys.argv)
+""",
+    "shop/__init__.py": """
+try:
+    import MySQLdb
+except ImportError:
+    import pymysql
+    pymysql.install_as_MySQLdb()
+""",
+    "shop/settings.py": """
+import os
+SECRET_KEY = "only for this check"
+ROOT_URLCONF = "shop.urls"
+INSTALLED_APPS = ["django.contrib.auth", "django.contrib.contenttypes"]
+database = {part: os.environ["DB_" + part] for part in ("NAME", "USER", "PASSWORD", "HOST", "PORT")}
+DATABASES = {"default": {"ENGINE": "django.db.backends.mysql", **database}}
+cache = "django.core.cache.backends.redis.RedisCache"
+CACHES = {"default": {"BACKEND": cache, "LOCATION": os.environ["REDIS_URL"]}}
+""",
+    "shop/urls.py": """
+from django.contrib.auth.models import Group
+from django.core.cache import cache
+from django.http import JsonResponse
+from django.urls import path
+
+def texts(request):
+    if "store" in request.GET:
+        Group.objects.create(name=request.GET["store"])
+        cache.set("text", request.GET["store"], None)
+    return JsonResponse({"mysql": Group.objects.get().name, "redis": cache.get("text")})
+
+urlpatterns = [path("", texts)]
+""",
+}
+
+
 # Where the services that a browser can talk to show what was stored.
 DATA_PAGES: dict[str, Callable[[dict[str, Any]], str]] = {
     "qdrant": lambda status: f"{status['connection']['url']}/collections/notes",
@@ -207,9 +253,10 @@ def is_open(port: int) -> bool:
 
 
 class Controller:
-    def __init__(self, command: list[str], home: Path) -> None:
+    def __init__(self, command: list[str], home: Path, offline: bool) -> None:
         self.command = command
         self.home = home
+        self.offline = offline
         self.process: subprocess.Popen | None = None
 
     def start(self) -> None:
@@ -221,6 +268,7 @@ class Controller:
             DJAMP_SKIP_HOSTS="1",
             DJAMP_SKIP_PF="1",
             DJAMP_CADDY_BIN="/usr/bin/true",
+            UV_OFFLINE="1" if self.offline else "0",
         )
         self.home.mkdir(parents=True, exist_ok=True)
         with open(self.home / "controller.log", "ab") as log:
@@ -238,8 +286,12 @@ class Controller:
             self.process.send_signal(with_signal)
             self.process.wait(60)
 
+    def api(self, method: str, path: str, body: Any = None) -> dict[str, Any]:
+        # The first start of a project can take minutes, because packages are installed.
+        return web(method, f"http://127.0.0.1:{CONTROLLER_PORT}/api{path}", body, timeout=600)
+
     def call(self, method: str, path: str) -> dict[str, Any]:
-        return web(method, f"http://127.0.0.1:{CONTROLLER_PORT}/api/services{path}")
+        return self.api(method, f"/services{path}")
 
     def reach(self, service: str, wanted: str, timeout: float) -> dict[str, Any]:
         """Wait for a state. A call answers after 25 seconds even when it takes longer."""
@@ -334,6 +386,51 @@ def check(controller: Controller, service: str, may_install: bool) -> dict[str, 
     return row
 
 
+def check_project(controller: Controller, folder: Path, may_install: bool) -> dict[str, str]:
+    # Django's own choice for MySQL is compiled when it is installed.
+    drivers = ["mysqlclient"] if may_install else ["pymysql", "cryptography"]
+    files = {**PROJECT, "requirements.txt": "\n".join(["django", "redis", *drivers])}
+    for name, content in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(content.lstrip() + "\n", encoding="utf-8")
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    settings = {
+        "name": "Shop", "path": str(folder), "settingsModule": "shop.settings", "domain": "shop.test",
+        "port": port, "httpsEnabled": False, "database": {"type": "mysql"}, "cache": {"type": "redis"},
+    }  # fmt: skip
+    project = f"/projects/{controller.api('POST', '/projects', {'project': settings})['id']}"
+
+    def start() -> str:
+        for service in ("mysql", "redis"):
+            controller.call("POST", f"/{service}/stop")
+            controller.reach(service, "stopped", 60)
+        began = time.monotonic()
+        controller.api("POST", f"{project}/start")
+        return f"{time.monotonic() - began:.1f} s"
+
+    def ask(when: str, query: str = "") -> None:
+        answer = web("GET", f"http://127.0.0.1:{port}/{query}")
+        if answer != {"mysql": TEXT, "redis": TEXT}:
+            raise Failure(f"wrong answer {when}: {answer}")
+
+    try:
+        row = {"First start": start()}
+        migrated = controller.api("POST", f"{project}/migrate")
+        if not migrated["success"]:
+            raise Failure(f"migrate: {migrated['error'][-1000:]}")
+        ask("after storing", "?" + urllib.parse.urlencode({"store": TEXT}))
+        row["Answered"] = "yes"
+        controller.api("POST", f"{project}/stop")
+        start()
+        ask("after a restart")
+        row["Data after a restart"] = "kept"
+    finally:
+        controller.api("POST", f"{project}/stop")
+    return row
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--install", action="store_true", help="install missing services with Homebrew")
@@ -349,9 +446,11 @@ def main() -> int:
     resource.setrlimit(resource.RLIMIT_NOFILE, (256, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
     rows: dict[str, dict[str, str]] = {}
     failures: dict[str, str] = {}
+    project: dict[str, str] = {}
     with tempfile.TemporaryDirectory(prefix="djamp-services-") as temporary:
         command = [os.path.abspath(options.controller)] if options.controller else FROM_SOURCE
-        controller = Controller(command, Path(temporary) / "Application Support" / "DJAMP PRO")
+        home = Path(temporary) / "Application Support" / "DJAMP PRO"
+        controller = Controller(command, home, offline=not options.install)
         controller.start()
         try:
             for service in options.services or list(QUESTIONS):
@@ -361,6 +460,17 @@ def main() -> int:
                     print(f"   {rows[service]}", flush=True)
                 except PROBLEMS as problem:
                     failures[service] = f"{type(problem).__name__}: {problem}"
+
+            if {"mysql", "redis"} <= rows.keys():
+                print("== a project with MySQL and Redis", flush=True)
+                try:
+                    # DJAMP PRO only takes projects from the user's home folder.
+                    caches = Path.home() / "Library" / "Caches"
+                    with tempfile.TemporaryDirectory(prefix="djamp-project-", dir=caches) as folder:
+                        project = check_project(controller, Path(folder), options.install)
+                    print(f"   {project}", flush=True)
+                except PROBLEMS as problem:
+                    failures["project"] = f"{type(problem).__name__}: {problem}"
 
             print("== the controller crashes, and the next one takes over", flush=True)
             before = {service: controller.call("GET", f"/{service}")["pid"] for service in rows}
@@ -388,8 +498,9 @@ def main() -> int:
                 rows[service]["Ended after quitting"] = f"{time.monotonic() - began:.1f} s"
         finally:
             controller.end(signal.SIGTERM)
-            for service in failures:
-                for log in sorted((controller.home / "logs" / "database").glob(f"{service}*.log")):
+            for name in failures:
+                pattern = "django/*.log" if name == "project" else f"database/{name}*.log"
+                for log in sorted((controller.home / "logs").glob(pattern)):
                     print(f"\n===== end of {log.name}\n{log.read_text(errors='replace')[-6000:]}")
             if failures:
                 print(f"\n===== end of controller.log\n{(controller.home / 'controller.log').read_text()[-4000:]}")
@@ -397,7 +508,7 @@ def main() -> int:
     columns = ["Version", "Installed in", "Added to the disk", "First start", "Listens on", "Answered", "Stop",
                "Data after a restart", "After a crash", "Ended after quitting"]
     lines = ["| | " + " | ".join(columns) + " |", "|---" * (len(columns) + 1) + "|"]
-    lines += [f"| {name} | " + " | ".join(row.get(column, "") for column in columns) + " |" for name, row in rows.items()]
+    lines += [f"| {name} | " + " | ".join(row.get(column, "") for column in columns) + " |" for name, row in [*rows.items(), ("project", project)] if row]
     lines += ["", *(f"- **{name} failed:** {reason}" for name, reason in failures.items())]
     report = "\n".join(lines)
     print(f"\n{report}")

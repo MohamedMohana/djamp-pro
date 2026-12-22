@@ -27,6 +27,7 @@ _ALLOWED_SUBPROCESS_EXECUTABLES = {
     "initdb",
     "initdb.exe",
     "lsof",
+    "mysql",
     "mysqladmin",
     "mysqladmin.exe",
     "mysqld",

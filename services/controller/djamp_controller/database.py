@@ -5,12 +5,14 @@ import html
 import os
 import re
 import secrets
+import shutil
+import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from .domains import _join_marked_sections, _split_marked_sections
+from .domains import _join_marked_sections, _join_without_section, _split_marked_sections
 from .local_services.base import ServiceProblem
 from .local_services.catalog import MANAGER
 from .models import MANAGED_POSTGRES_PORT, CommandResult, Project
@@ -43,7 +45,18 @@ def _parse_dotenv_file(path: Path) -> Dict[str, str]:
         return {}
 
     env: Dict[str, str] = {}
-    for line in raw.splitlines():
+    for key, value in _dotenv_entries(raw.splitlines()):
+        value = value.strip()
+        # A comment behind the value stays a part of it. There are PostgreSQL databases
+        # with such names, and their projects would lose sight of them.
+        if (value.startswith('"') and value.endswith('"')) or (value.startswith("'") and value.endswith("'")):
+            value = value[1:-1]
+        env[key] = value
+    return env
+
+
+def _dotenv_entries(lines: Iterable[str]) -> Iterator[Tuple[str, str]]:
+    for line in lines:
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -53,17 +66,34 @@ def _parse_dotenv_file(path: Path) -> Dict[str, str]:
             continue
         key, value = stripped.split("=", 1)
         key = key.strip()
-        value = value.strip()
-        if not key:
-            continue
-        if (value.startswith('"') and value.endswith('"')) or (value.startswith("'") and value.endswith("'")):
-            value = value[1:-1]
-        env[key] = value
-    return env
+        if key:
+            yield key, value
+
+
+def _dotenv_value(text: str) -> str:
+    """The value as python-dotenv and django-environ read it. A comment may follow, as in
+    `DB_PORT=3306  # my own MySQL`."""
+    quoted = re.fullmatch(r"""\s*(?:"((?:\\.|[^"\\])*)"|(["'])(.*?)\2)\s*(#.*)?""", text)
+    if quoted is None:
+        return re.sub(r"\s#.*", "", text).strip()
+    return quoted[3] if quoted[1] is None else re.sub(r'\\(["\\])', r"\1", quoted[1])
 
 
 def _dotenv_path(project: Project) -> Path:
     return Path(project.path) / ".env"
+
+
+def _read_dotenv(project: Project) -> Tuple[Dict[str, str], Dict[str, str]]:
+    """The project's `.env` in two parts: what the user wrote, and DJAMP PRO's block."""
+    try:
+        text = _dotenv_path(project).read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return {}, {}
+    before, block, after = _split_marked_sections(text, MANAGED_ENV_BEGIN, MANAGED_ENV_END)
+    return (
+        {key: _dotenv_value(value) for key, value in _dotenv_entries([*before, *after])},
+        dict(line.split("=", 1) for line in block if "=" in line),
+    )
 
 
 def _extract_db_from_dotenv(env: Dict[str, str]) -> Dict[str, Any]:
@@ -152,25 +182,47 @@ def _sync_managed_env_block(project: Project, values: Dict[str, str]) -> Command
 
     This keeps the project as the source of truth (it reads .env), while allowing DJAMP
     to override DB host/port to the managed local services without destroying user config.
+    The block goes away when there is nothing to say.
     """
     env_path = _dotenv_path(project)
+    if env_path.exists() and not env_path.is_file():
+        # 1Password puts a pipe here, so that the secrets are never on the disk. The project
+        # gets the same values when DJAMP PRO runs it.
+        return CommandResult(success=False, error=f"{env_path.name} is not an ordinary file")
     try:
-        current = env_path.read_text(encoding="utf-8", errors="ignore") if env_path.exists() else ""
-        before, _managed, after = _split_marked_sections(current, MANAGED_ENV_BEGIN, MANAGED_ENV_END)
+        # Bytes that are not UTF-8 are written back as they were.
+        current = env_path.read_text(encoding="utf-8", errors="surrogateescape") if env_path.exists() else ""
+        before, managed, after = _split_marked_sections(current, MANAGED_ENV_BEGIN, MANAGED_ENV_END)
 
-        ordered_keys = ["DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DATABASE_URL"]
-        block_lines: List[str] = [MANAGED_ENV_BEGIN]
-        for key in ordered_keys:
-            if key in values and values[key] is not None:
-                block_lines.append(f"{key}={values[key]}")
-        block_lines.append(MANAGED_ENV_END)
-
-        new_content = _join_marked_sections(before, block_lines, after)
+        new_content = current
+        if values:
+            block_lines = [MANAGED_ENV_BEGIN, *(f"{key}={value}" for key, value in values.items()), MANAGED_ENV_END]
+            new_content = _join_marked_sections(before, block_lines, after)
+        elif managed:
+            new_content = _join_without_section(before, after)
         if new_content.strip() != current.strip():
-            env_path.write_text(new_content, encoding="utf-8")
+            _replace_text(env_path, new_content)
         return CommandResult(success=True, output=f"Updated {env_path.name}")
     except Exception as exc:
         return CommandResult(success=False, error=f"Failed to update .env: {exc}")
+
+
+def _replace_text(path: Path, text: str) -> None:
+    """Change a file of the user in one step. Written in place, it would be left empty when
+    the disk is full."""
+    path = path.resolve()
+    if not path.exists():
+        path.write_text(text, encoding="utf-8")
+        return
+    descriptor, temporary = tempfile.mkstemp(prefix=f"{path.name}.", dir=path.parent)
+    try:
+        with open(descriptor, "w", encoding="utf-8", errors="surrogateescape") as file:
+            file.write(text)
+        shutil.copymode(path, temporary)
+        os.replace(temporary, path)
+    except BaseException:
+        os.unlink(temporary)
+        raise
 
 
 def _hydrate_project_db_from_dotenv(project: Project) -> Project:

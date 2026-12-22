@@ -15,6 +15,7 @@ from typing import Any, List, Optional
 
 from .certificates import _generate_certificate
 from .domains import _project_domains
+from .local_services.process_info import _is_port_open
 from .macos_helper import (
     MACOS_HELPER_SOCKET,
     _helper_disable_standard_ports,
@@ -22,7 +23,7 @@ from .macos_helper import (
 )
 from .models import AppSettings, CommandResult, Project
 from .paths import _repo_root, _tail_file, paths
-from .processes import SERVICE_PROCESSES, _is_port_open
+from .processes import SERVICE_PROCESSES
 from .registry import load_registry_sync, save_registry_sync
 from .subprocess_security import _find_allowed_executable, _prepend_path_env, _run_blocking
 

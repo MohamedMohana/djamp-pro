@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useI18n, type Messages } from '../i18n';
+import { useI18n } from '../i18n';
 import { INSTALL_UV_URL, type ProjectTab, type SettingsTab } from '../navigation';
 import { useOpeners } from '../openers';
 import { api } from '../services/api';
@@ -10,54 +10,13 @@ import { useToast } from '../toast';
 import type { CommandResult, Project } from '../types';
 import { commandDetails, extractErrorMessage } from '../utils';
 import { expectedUrl } from '../utils/addresses';
+import { detailsSayMore, explainStart } from '../utils/startCause';
 import { useLasting } from '../hooks';
 import AsyncButton from './ui/AsyncButton';
 import Button from './ui/Button';
 import CopyButton from './ui/CopyButton';
 import ErrorDetails from './ui/ErrorDetails';
 import Notice from './ui/Notice';
-
-interface StartCause {
-  text: string;
-  /**
-   * What to change. `python` is for a project that needs another Python than the
-   * one it was told to use, `uv` and `packages` are for one that uv could not help.
-   */
-  fix?: 'module' | 'domain' | 'uv' | 'packages' | 'python' | 'databases';
-}
-
-/** Messages in which the technical part names the cause: log lines, or what uv or PostgreSQL said. */
-const TELLING_DETAILS = /Recent logs|Traceback|^DJAMP PRO could not|PostgreSQL(?! is not installed)|^psql: /;
-
-/** Puts a failed start into words. The controller's own message stays available below. */
-function explainStart(message: string, usesUv: boolean, t: Messages['notices']): StartCause {
-  const missing = /ModuleNotFoundError: No module named '([^'.]+)|^'([^']+)' is not installed/.exec(message);
-  const causes = t.startCauses;
-
-  if (/`uv` is not installed/.test(message)) return { text: causes.uv, fix: 'uv' };
-  if (/^DJAMP PRO could not/.test(message)) {
-    const offline = /Failed to (fetch|download)|error sending request|dns error/i.test(message);
-    return offline ? { text: causes.offline } : { text: causes.environment, fix: 'packages' };
-  }
-  if (/^PostgreSQL is not installed|^Postgres tools/.test(message)) return { text: causes.postgres, fix: 'databases' };
-  if (/PostgreSQL|^psql: /.test(message) && !/Recent logs/.test(message)) {
-    return { text: causes.postgresFailed, fix: 'databases' };
-  }
-  if (/conda/i.test(message) && !/Recent logs/.test(message)) return { text: causes.conda, fix: 'python' };
-  if (/^(Custom (interpreter|runtime)|No Python interpreter)/.test(message)) {
-    return { text: causes.interpreter, fix: 'python' };
-  }
-  if (/manage\.py not found/.test(message)) return { text: causes.managePy };
-  if (/appModule/.test(message)) return { text: causes.appModule, fix: 'module' };
-  if (missing) {
-    const name = missing[1] ?? missing[2];
-    return usesUv ? { text: causes.package(name) } : { text: causes.packageElsewhere(name), fix: 'python' };
-  }
-  if (/Address already in use|port is already in use/i.test(message)) return { text: causes.port };
-  if (/domain/i.test(message) && !/Recent logs/.test(message)) return { text: causes.domain, fix: 'domain' };
-  if (/^request failed/.test(message)) return { text: causes.noAnswer };
-  return { text: causes.other };
-}
 
 interface ProjectNoticesProps {
   project: Project;
@@ -178,8 +137,9 @@ export default function ProjectNotices({
         </Notice>,
       );
     } else {
-      const cause = explainStart(problem.message, usesUv, words);
-      const canSwitch = cause.fix === 'python' && onSwitchToUv;
+      const cause = explainStart(problem.message, usesUv, project.services ?? [], words);
+      const { fix, database } = cause;
+      const canSwitch = fix === 'python' && onSwitchToUv;
       notices.push(
         <Notice
           key="problem"
@@ -191,17 +151,22 @@ export default function ProjectNotices({
               <Button size="sm" variant="primary" onClick={() => void start()}>
                 {t.common.tryAgain}
               </Button>
-              {cause.fix === 'uv' && (
+              {fix === 'uv' && (
                 <Button size="sm" onClick={() => void open.page(INSTALL_UV_URL)}>
                   {words.installUv}
                 </Button>
               )}
-              {cause.fix === 'databases' && (
-                <Button size="sm" onClick={() => onOpenDatabases('postgres')}>
+              {database && (
+                <Button size="sm" onClick={() => onOpenDatabases(database)}>
                   {words.openDatabases}
                 </Button>
               )}
-              {cause.fix === 'module' && (
+              {fix === 'env' && (
+                <Button size="sm" onClick={() => onEditField('environment', 'project-tab-environment')}>
+                  {words.viewEnvironment}
+                </Button>
+              )}
+              {fix === 'module' && (
                 <Button size="sm" onClick={() => onEditField('python', 'project-module')}>
                   {words.changeModule}
                 </Button>
@@ -211,12 +176,12 @@ export default function ProjectNotices({
                   {t.python.switchAndStart}
                 </AsyncButton>
               )}
-              {(cause.fix === 'python' || cause.fix === 'uv' || cause.fix === 'packages') && (
+              {(fix === 'python' || fix === 'uv' || fix === 'packages') && (
                 <Button size="sm" onClick={() => onEditField('python', 'project-runtime')}>
                   {words.changePython}
                 </Button>
               )}
-              {cause.fix === 'domain' && (
+              {fix === 'domain' && (
                 <Button size="sm" onClick={() => onEditField('domain', 'project-domain')}>
                   {words.changeDomain}
                 </Button>
@@ -229,7 +194,7 @@ export default function ProjectNotices({
         >
           {cause.text}
           {canSwitch && ` ${words.switchInstead}`}
-          <ErrorDetails text={problem.message} open={TELLING_DETAILS.test(problem.message)} />
+          <ErrorDetails text={problem.message} open={detailsSayMore(problem.message)} />
         </Notice>,
       );
     }

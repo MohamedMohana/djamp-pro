@@ -1,5 +1,12 @@
 import type { HelperStatus, Project, ProxyStatus } from '../types';
 
+/** The databases that can start together with a project. */
+export const DATABASE_PORTS = { postgres: 54329, mysql: 33069, redis: 6389 };
+export type DatabaseId = keyof typeof DATABASE_PORTS;
+
+/** Where the one that DJAMP PRO runs answers. */
+export const ownAddress = (id: DatabaseId) => `127.0.0.1:${DATABASE_PORTS[id]}`;
+
 // When the proxy (or the privileged standard-ports forwarder) is not active on
 // 80/443, the domain is only reachable on the explicit proxy port.
 export function computeProjectUrl(project: Project, status: ProxyStatus | null): string {

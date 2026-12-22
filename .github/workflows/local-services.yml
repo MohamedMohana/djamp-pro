@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "services/controller/djamp_controller/local_services/**"
+      - "services/controller/djamp_controller/project_services.py"
       - "services/controller/djamp-controller.spec"
       - "scripts/build-controller.sh"
       - "scripts/check-local-services.py"
@@ -40,6 +41,10 @@ jobs:
         env:
           DJAMP_BUILD_PYTHON: ${{ steps.python.outputs.python-path }}
         run: scripts/build-controller.sh
+
+      # Builds the environment of the project that uses MySQL and Redis.
+      - name: Install uv
+        run: brew install uv
 
       - name: Install, start and ask every service
         run: >-

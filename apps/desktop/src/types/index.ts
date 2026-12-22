@@ -20,6 +20,8 @@ export interface Project {
   mediaPath: string;
   database: DatabaseConfig;
   cache: CacheConfig;
+  /** The controller works these out, so a project that is being added has none. */
+  services?: ProjectService[];
   status: ProjectStatus;
   environmentVars: Record<string, string>;
   createdAt: string;
@@ -56,6 +58,17 @@ export interface DatabaseConfig {
 export interface CacheConfig {
   type: 'redis' | 'none';
   port: number;
+}
+
+/** A MySQL or Redis server that a project uses. */
+export interface ProjectService {
+  id: 'mysql' | 'redis';
+  /** Host and port, or the path of a socket. */
+  address: string;
+  /** Whether it is the one of DJAMP PRO, which starts with the project. */
+  managed: boolean;
+  /** Whether the project's `.env` names it. */
+  named: boolean;
 }
 
 export type LocalServiceState =

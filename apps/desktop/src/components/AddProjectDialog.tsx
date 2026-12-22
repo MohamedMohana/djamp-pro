@@ -9,6 +9,7 @@ import type { NewProject } from '../state/projects';
 import { useToast } from '../toast';
 import type { DatabaseConfig, DetectionResult, Framework } from '../types';
 import { cn, extractErrorMessage, withTimeout } from '../utils';
+import { DATABASE_PORTS } from '../utils/addresses';
 import {
   checkDraft,
   domainModeOf,
@@ -37,7 +38,6 @@ import TextField from './ui/TextField';
 type DatabaseType = DatabaseConfig['type'];
 
 const FRAMEWORKS: Framework[] = ['django', 'fastapi', 'flask', 'asgi', 'wsgi'];
-const DATABASE_PORTS: Record<DatabaseType, number> = { postgres: 54329, mysql: 33069, none: 0 };
 const DATABASES: DatabaseType[] = ['postgres', 'mysql', 'none'];
 const DETECTION_TIMEOUT_MS = 12_000;
 
@@ -112,6 +112,7 @@ export default function AddProjectDialog({ onClose, onAdded }: AddProjectDialogP
           runtimeMode: 'uv',
           condaEnv: '',
           customInterpreter: '',
+          redis: false,
         });
         setChecked(false);
       } else {
@@ -181,6 +182,7 @@ export default function AddProjectDialog({ onClose, onAdded }: AddProjectDialogP
       const domain = normalizeDomain(form.domain);
       const aliases = splitAliases(form.aliases);
       const name = form.name.trim();
+      const { databaseType } = form;
       const project: NewProject = {
         name,
         path,
@@ -199,13 +201,13 @@ export default function AddProjectDialog({ onClose, onAdded }: AddProjectDialogP
         staticPath: 'static',
         mediaPath: 'media',
         database: {
-          type: form.databaseType,
-          port: DATABASE_PORTS[form.databaseType],
+          type: databaseType,
+          port: databaseType === 'none' ? 0 : DATABASE_PORTS[databaseType],
           name: '',
           username: '',
           password: '',
         },
-        cache: { type: 'none', port: 6389 },
+        cache: { type: form.redis ? 'redis' : 'none', port: DATABASE_PORTS.redis },
         environmentVars: {},
         runtimeMode: form.runtimeMode,
         condaEnv: form.condaEnv.trim(),
@@ -398,7 +400,7 @@ export default function AddProjectDialog({ onClose, onAdded }: AddProjectDialogP
 
         <FormRow
           label={words.databaseTitle}
-          hint={form.databaseType === 'none' ? undefined : words.databaseNote}
+          hint={form.databaseType === 'none' ? undefined : words.databaseNotes[form.databaseType]}
         >
           <div role="radiogroup" aria-label={words.databaseTitle} className="grid grid-cols-3 gap-2">
             {DATABASES.map((type) => (
@@ -424,6 +426,12 @@ export default function AddProjectDialog({ onClose, onAdded }: AddProjectDialogP
               </label>
             ))}
           </div>
+        </FormRow>
+        <FormRow label={t.common.databaseTypes.redis} id={id('redis')} className="items-center">
+          <span className="flex items-center gap-3 py-1.5">
+            <Switch id={id('redis')} checked={form.redis} onChange={(redis) => edit({ redis })} />
+            <span className="text-[var(--text-2)]">{t.database.redisHint}</span>
+          </span>
         </FormRow>
 
         <div className="border-t border-[var(--line)] pt-3">
