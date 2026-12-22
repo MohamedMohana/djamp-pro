@@ -57,7 +57,7 @@ Point it at a project folder and it detects the framework — `manage.py` + sett
 - 🔒 **Trusted local HTTPS** — a DJAMP-managed root CA issues per-domain certificates; Caddy serves TLS automatically.
 - ⚡ **Flexible runtimes** — `uv` (recommended), `conda`, system Python, or a custom interpreter path — per project.
 - 🐘 **Database wiring from `.env`** — reads `DB_*` / `DATABASE_URL`, and can create a missing PostgreSQL role/database for you.
-- 🎛️ **One-click actions** — migrate, collectstatic, shell, DB shell, and open in VS Code.
+- 🎛️ **One-click actions** — open the site, folder, VS Code, or a terminal from the toolbar; run migrate and collectstatic, or open the database shell and web admin, from the project's page.
 - 📜 **Unified logs** — Django, proxy (Caddy), and database output in one place.
 - 🔑 **Environment inspector** — view `.env` keys with sensitive values masked.
 - 🛡️ **Least-privilege design** — the app and sidecar run unprivileged; only specific flows (cert install, `/etc/hosts`, ports 80/443) touch a small, isolated macOS helper.
@@ -99,11 +99,12 @@ npm run dev
 
 Then add your first project:
 
-1. Click **Add Project** and select a Django, FastAPI, or Flask project folder.
-2. Confirm the detected framework — `manage.py` + settings module for Django, or the `module:app` object otherwise.
-3. Choose a domain (prefer a `.test` TLD) and a runtime mode.
-4. Pick the database type and create the project.
-5. Hit **Start** — then open `https://<your-domain>` (or the `:8443` fallback when standard ports are off).
+1. Click **Add Project** and choose the folder of a Django, FastAPI, or Flask project. DJAMP PRO recognizes the framework and suggests a name and a `.test` domain.
+2. Pick the database. The app module, runtime, port, and further domains are under **More options** when you need them.
+3. Click **Add Project**, then **Start** at the top right.
+4. Click **Open Site**, or the address next to the project's name: `https://<your-domain>` (or the `:8443` fallback when standard ports are off).
+
+You can change the name, domains, HTTPS, runtime, and port later in the project's tabs.
 
 New to it? The **[5-minute guide](docs/QUICKSTART_5_MIN.md)** and **[macOS install notes](docs/INSTALL_MACOS.md)** walk through it step by step.
 
@@ -227,6 +228,7 @@ Key files:
 # Validate
 npm --prefix apps/desktop run lint
 npm --prefix apps/desktop run typecheck
+npm --prefix apps/desktop run test
 cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
 services/controller/.venv/bin/python -m pytest services/controller/tests -q
 
@@ -247,11 +249,11 @@ npm --prefix apps/desktop run tauri:build
 <br>
 
 **Domain resolves but the app doesn't load**
-- Confirm the project status is `running`.
-- Check the Caddy and Django output in the **Logs** tab.
+- Confirm that the project shows **Running**. If something needs attention, its page says what and offers the next step.
+- Check the app and proxy output in the project's **Logs** tab.
 
 **`ERR_NAME_NOT_RESOLVED`**
-- Re-sync hosts from **Settings** and confirm the managed block exists in `/etc/hosts`.
+- Click **Settings → Domains → Sync Hosts Now** and confirm the managed block exists in `/etc/hosts`.
 - Flush DNS on macOS:
   ```bash
   sudo dscacheutil -flushcache
@@ -259,7 +261,7 @@ npm --prefix apps/desktop run tauri:build
   ```
 
 **TLS warnings / cert issues**
-- Install the CA from **Settings**, regenerate the project cert, restart the project, and hard-refresh (`Cmd+Shift+R`).
+- Install the CA under **Settings → Root Certificate**, restart the project, and hard-refresh (`Cmd+Shift+R`).
 
 **Helper install appears stuck** — check these paths and the log:
 ```bash

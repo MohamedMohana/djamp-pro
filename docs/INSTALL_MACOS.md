@@ -68,7 +68,7 @@ If you would rather not do that, run DJAMP PRO from source instead (below).
 
 DJAMP PRO runs without administrator rights. To update `/etc/hosts` and serve projects on ports 80 and 443 it uses a small background service, the DJAMP Helper, which you install once. Do this from an administrator account: the helper only accepts requests from administrators.
 
-1. In DJAMP PRO, open **Settings** and choose **Install Helper**.
+1. In DJAMP PRO, open **Settings → DJAMP Helper** and choose **Install Helper**.
 2. Enter your password when macOS asks for it.
 
 The app contains the helper, so nothing is downloaded or compiled. Releases up to v1.2.11 do not contain it and cannot install it.

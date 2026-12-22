@@ -31,6 +31,20 @@ export interface Project {
 
 export type ProjectStatus = 'stopped' | 'starting' | 'running' | 'stopping' | 'error';
 
+/** What a project's uv environment holds, as the answer to a start reports it. */
+export interface ProjectEnvironment {
+  /** Whether this start built the environment or changed it. */
+  created: boolean;
+  python: string;
+  /** A file of the project, an environment it ran in before, or "code". */
+  source: string;
+  packages: number;
+  /** Packages the project needs but does not declare. */
+  added: string[];
+  /** Modules that were not installed, because no known package provides them. */
+  notRecognized: string[];
+}
+
 export interface DatabaseConfig {
   type: 'postgres' | 'mysql' | 'none';
   port: number;

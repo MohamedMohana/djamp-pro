@@ -1,655 +1,191 @@
-import { useEffect, useState } from 'react';
-import {
-  Play,
-  Square,
-  Settings,
-  Plus,
-  RefreshCw,
-  Database,
-  Globe,
-  Code,
-  type LucideIcon,
-} from 'lucide-react';
-import { api } from './services/api';
-import type { Project, ProxyStatus } from './types';
-import { useI18n, type Locale } from './i18n';
-import { cn, computeProjectUrl, extractErrorMessage, getStatusColor, statusDotClass } from './utils';
-
-import ProjectList from './components/ProjectList';
-import ProjectCard from './components/ProjectCard';
-import ProjectAvatar from './components/ProjectAvatar';
-import AddProjectModal from './components/AddProjectModal';
-import SettingsPanel from './components/SettingsPanel';
-import Spinner from './components/Spinner';
+import { useEffect, useRef, useState } from 'react';
+import AddProjectDialog from './components/AddProjectDialog';
+import DeleteProjectDialog from './components/DeleteProjectDialog';
+import ProjectView from './components/ProjectView';
+import SettingsView from './components/SettingsView';
+import Sidebar from './components/Sidebar';
+import StartupScreen from './components/StartupScreen';
+import Toolbar from './components/Toolbar';
+import WelcomeScreen from './components/WelcomeScreen';
+import Button from './components/ui/Button';
+import Notice from './components/ui/Notice';
+import { useI18n } from './i18n';
+import type { ProjectTab, SettingsTab } from './navigation';
+import { conditionOf, projectStore, serviceStore, useProjects } from './state';
+import { useAppSettings } from './state/useAppSettings';
 import { useToast } from './toast';
-import djampMark from './assets/djamp-mark.png';
+import type { Project } from './types';
+import { changesOf, draftOf, type ProjectDraft } from './utils/projectForm';
 
-type AppTab = 'projects' | 'logs' | 'environment';
-type LogSource = 'django' | 'proxy' | 'database';
-type ToolbarActionTone = 'neutral' | 'start' | 'stop';
+const isMac = navigator.platform.startsWith('Mac');
 
-const APP_TABS: AppTab[] = ['projects', 'logs', 'environment'];
-const LOG_SOURCES: LogSource[] = ['django', 'proxy', 'database'];
-const LOCALES: Locale[] = ['en', 'ar'];
-
-interface ToolbarActionProps {
-  icon: LucideIcon;
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  busy?: boolean;
-  tone?: ToolbarActionTone;
-}
-
-function ToolbarAction({ icon: Icon, label, onClick, disabled, busy, tone = 'neutral' }: ToolbarActionProps) {
-  const toneClasses =
-    tone === 'start'
-      ? 'border-transparent bg-transparent text-[var(--success-text)] hover:bg-emerald-500/10'
-      : tone === 'stop'
-        ? 'border-transparent bg-transparent text-[var(--danger-text)] hover:bg-red-500/10'
-        : 'border-transparent bg-transparent text-[var(--text-2)] hover:bg-[var(--fill-2)] hover:text-[var(--text-1)]';
-
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className={cn(
-        'flex min-w-[56px] flex-col items-center justify-center gap-1 rounded-lg border px-2.5 py-1.5 text-center text-[11px] font-medium transition',
-        toneClasses,
-        disabled && 'cursor-not-allowed opacity-40 hover:bg-inherit',
-      )}
-    >
-      {busy ? <Spinner size={18} /> : <Icon size={18} />}
-      <span className="leading-none">{label}</span>
-    </button>
-  );
-}
+const isChanged = (project: Project, edits: Partial<ProjectDraft> = {}) =>
+  Object.keys(edits).length > 0 && Object.keys(changesOf(project, { ...draftOf(project), ...edits })).length > 0;
 
 function App() {
-  const { direction, locale, setLocale, t } = useI18n();
+  const { t } = useI18n();
   const toast = useToast();
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<AppTab>('projects');
-  const [logsSource, setLogsSource] = useState<LogSource>('django');
-  const [logsText, setLogsText] = useState('');
-  const [logsLoading, setLogsLoading] = useState(false);
-  const [actionProjectId, setActionProjectId] = useState<string | null>(null);
-  const [actionKind, setActionKind] = useState<'start' | 'stop' | 'restart' | null>(null);
-  const [deleteModalProject, setDeleteModalProject] = useState<Project | null>(null);
-  const [deleteConfirmName, setDeleteConfirmName] = useState('');
-  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  const state = useProjects();
+  const { connection, projects } = state;
+  const ready = connection.phase === 'ready';
+  const known = ready || connection.phase === 'lost';
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [projectTab, setProjectTab] = useState<ProjectTab>('general');
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  const settings = useAppSettings(ready, settingsTab);
+  /** Unsaved changes of each project, kept while another one is on screen. */
+  const [edits, setEdits] = useState<Record<string, Partial<ProjectDraft> | undefined>>({});
+  const [adding, setAdding] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const selected = projects.find((project) => project.id === selectedId) ?? projects[0] ?? null;
+  const project = known && !settingsTab ? selected : null;
+  const deleting = projects.find((item) => item.id === deletingId);
+  const visibleId = project?.id;
+  const editedIds = new Set(
+    projects.filter((item) => isChanged(item, edits[item.id])).map((item) => item.id),
+  );
+
+  useEffect(() => projectStore.connect(), []);
+  useEffect(() => (ready ? serviceStore.connect() : undefined), [ready]);
+
+  // Actions can end long after the user moved on to another project.
+  useEffect(
+    () =>
+      projectStore.onEvent(({ type, project: { id, name }, environment }) => {
+        const installed = environment?.created ? t.toasts.environment(environment) : undefined;
+        switch (type) {
+          case 'started':
+            toast.success(t.toasts.started(name), installed);
+            break;
+          case 'stopped':
+            toast.success(t.toasts.stopped(name));
+            break;
+          case 'restarted':
+            toast.success(t.toasts.restarted(name), installed);
+            break;
+          default:
+            // The project's own page explains what went wrong.
+            if (id !== visibleId) {
+              toast.error(
+                type === 'stop-failed' ? t.toasts.stopFailed(name) : t.toasts.startFailed(name),
+                t.toasts.startFailedNext,
+              );
+            }
+        }
+      }),
+    [t, toast, visibleId],
+  );
 
   useEffect(() => {
-    // Skip a tick while the previous request is still in flight so slow
-    // responses cannot pile up and apply out of order.
-    let inFlight = false;
-    const tick = async () => {
-      if (inFlight) {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const command = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (!command || event.altKey || event.shiftKey || document.querySelector('dialog[open]')) {
         return;
       }
-      inFlight = true;
-      try {
-        await loadProjects();
-      } finally {
-        inFlight = false;
+      if (event.key === 'n' && ready) {
+        event.preventDefault();
+        setAdding(true);
+      } else if (event.key === 'f') {
+        event.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      } else if (event.key === ',') {
+        event.preventDefault();
+        setSettingsTab((current) => current ?? 'general');
       }
     };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [ready]);
 
-    void tick();
-    const interval = setInterval(() => {
-      void tick();
-    }, 2000);
-    return () => clearInterval(interval);
-  }, []);
+  const selectProject = (id: string) => {
+    setSelectedId(id);
+    setSettingsTab(null);
+  };
 
-  useEffect(() => {
-    const selectedProjectId = selectedProject?.id;
-    if (!selectedProjectId || activeTab !== 'logs') {
-      return;
+  const mainArea = () => {
+    if (settingsTab) {
+      return <SettingsView tab={settingsTab} onSelectTab={setSettingsTab} ready={ready} settings={settings} />;
     }
-
-    let cancelled = false;
-    let inFlight = false;
-
-    const loadLogs = async () => {
-      if (inFlight) {
-        return;
-      }
-      inFlight = true;
-      setLogsLoading(true);
-      try {
-        const text = await api.getLogs(selectedProjectId, logsSource);
-        if (!cancelled) {
-          setLogsText(text);
+    if (!known) {
+      return <StartupScreen error={connection.phase === 'failed' ? connection.error : null} />;
+    }
+    if (!project) {
+      return <WelcomeScreen onAdd={() => setAdding(true)} onOpenSettings={setSettingsTab} />;
+    }
+    return (
+      <ProjectView
+        project={project}
+        condition={conditionOf(state, project)}
+        tab={projectTab}
+        onSelectTab={setProjectTab}
+        edits={edits[project.id]}
+        onEdit={(update) =>
+          setEdits((current) => ({ ...current, [project.id]: update(current[project.id] ?? {}) }))
         }
-      } catch (error) {
-        console.error('Failed to load logs:', error);
-        if (!cancelled) {
-          setLogsText('');
-        }
-      } finally {
-        inFlight = false;
-        if (!cancelled) {
-          setLogsLoading(false);
-        }
-      }
-    };
-
-    void loadLogs();
-    const interval = setInterval(() => {
-      void loadLogs();
-    }, 2000);
-    return () => {
-      // Drop responses from a previous project/source selection so stale
-      // logs cannot overwrite the newly selected stream.
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [selectedProject?.id, activeTab, logsSource]);
-
-  const loadProjects = async () => {
-    try {
-      const loaded = await api.getProjects();
-      setProjects(loaded);
-      setSelectedProject((prev) => {
-        if (!prev) {
-          // Open on the first project instead of an empty detail pane.
-          return loaded[0] ?? null;
-        }
-
-        const fresh = loaded.find((project) => project.id === prev.id);
-        return fresh || null;
-      });
-      setLoading(false);
-    } catch (error) {
-      console.error('Failed to load projects:', error);
-      setLoading(false);
-    }
+        onOpenSettings={setSettingsTab}
+        onDelete={() => setDeletingId(project.id)}
+      />
+    );
   };
-
-  const setProjectStatusLocal = (id: string, status: Project['status']) => {
-    setProjects((prev) => prev.map((project) => (project.id === id ? { ...project, status } : project)));
-    setSelectedProject((prev) => (prev && prev.id === id ? { ...prev, status } : prev));
-  };
-
-  const projectName = (id: string) =>
-    projects.find((project) => project.id === id)?.name ?? '';
-
-  const handleStartProject = async (id: string) => {
-    setActionProjectId(id);
-    setActionKind('start');
-    setProjectStatusLocal(id, 'starting');
-    try {
-      const result = await api.startProject(id);
-      if (result?.message && result.message !== 'Project started') {
-        toast.info(result.message);
-      }
-      if (result?.certificateWarning) {
-        toast.warning(t.app.httpsWarning(result.certificateWarning));
-      }
-      if (result?.hosts && !result.hosts.success) {
-        toast.warning(t.app.domainWarning(result.hosts.error || t.app.hostsUpdateFallback));
-      }
-      if (result?.proxy && !result.proxy.success) {
-        toast.warning(t.app.proxyWarning(result.proxy.error || t.app.proxyReloadFallback));
-      }
-      if (result?.proxy?.warning) {
-        toast.info(t.app.proxyInfo(result.proxy.warning));
-      }
-      toast.success(t.app.projectStarted(projectName(id)));
-      await loadProjects();
-    } catch (error) {
-      console.error('Failed to start project:', error);
-      toast.error(t.app.failedStart(extractErrorMessage(error, t.app.unknownError)));
-      setProjectStatusLocal(id, 'error');
-    } finally {
-      setActionProjectId(null);
-      setActionKind(null);
-    }
-  };
-
-  const handleStopProject = async (id: string) => {
-    setActionProjectId(id);
-    setActionKind('stop');
-    setProjectStatusLocal(id, 'stopping');
-    try {
-      await api.stopProject(id);
-      toast.success(t.app.projectStopped(projectName(id)));
-      await loadProjects();
-    } catch (error) {
-      console.error('Failed to stop project:', error);
-      toast.error(t.app.failedStop(extractErrorMessage(error, t.app.unknownError)));
-      setProjectStatusLocal(id, 'running');
-    } finally {
-      setActionProjectId(null);
-      setActionKind(null);
-    }
-  };
-
-  const handleRestartProject = async (id: string) => {
-    setActionProjectId(id);
-    setActionKind('restart');
-    setProjectStatusLocal(id, 'starting');
-    try {
-      await api.restartProject(id);
-      toast.success(t.app.projectRestarted(projectName(id)));
-      await loadProjects();
-    } catch (error) {
-      console.error('Failed to restart project:', error);
-      toast.error(t.app.failedRestart(extractErrorMessage(error, t.app.unknownError)));
-      setProjectStatusLocal(id, 'error');
-    } finally {
-      setActionProjectId(null);
-      setActionKind(null);
-    }
-  };
-
-  const handleOpenSelectedSite = async () => {
-    if (!selectedProject || selectedProject.status !== 'running') {
-      return;
-    }
-
-    let proxyStatus: ProxyStatus | null = null;
-    try {
-      proxyStatus = await api.getProxyStatus();
-    } catch (error) {
-      console.error('Failed to detect proxy status:', error);
-    }
-    const url = computeProjectUrl(selectedProject, proxyStatus);
-
-    try {
-      await api.openInBrowser(url);
-    } catch (error) {
-      console.error('Failed to open browser via Tauri API, falling back to window.open:', error);
-      const opened = window.open(url, '_blank');
-      if (!opened) {
-        toast.info(t.projectCard.browserManualOpen(url));
-      }
-    }
-  };
-
-  const handleOpenSelectedEditor = async () => {
-    if (!selectedProject) {
-      return;
-    }
-
-    try {
-      await api.openVSCode(selectedProject.id);
-    } catch (error) {
-      console.error('Failed to open VS Code:', error);
-      toast.error(extractErrorMessage(error, t.app.unknownError));
-    }
-  };
-
-  const handleDeleteProject = (project: Project) => {
-    setDeleteModalProject(project);
-    setDeleteConfirmName('');
-  };
-
-  const closeDeleteModal = () => {
-    if (deleteSubmitting) {
-      return;
-    }
-
-    setDeleteModalProject(null);
-    setDeleteConfirmName('');
-  };
-
-  const handleConfirmDeleteProject = async () => {
-    if (!deleteModalProject) {
-      return;
-    }
-
-    const expectedName = deleteModalProject.name.trim();
-    if (deleteConfirmName.trim() !== expectedName) {
-      toast.warning(t.app.deleteProjectTypeExact(expectedName));
-      return;
-    }
-
-    setDeleteSubmitting(true);
-    try {
-      const id = deleteModalProject.id;
-      const name = deleteModalProject.name;
-      await api.deleteProject(id);
-      await loadProjects();
-      if (selectedProject?.id === id) {
-        setSelectedProject(null);
-      }
-      setDeleteModalProject(null);
-      setDeleteConfirmName('');
-      toast.success(t.app.projectDeleted(name));
-    } catch (error) {
-      console.error('Failed to delete project:', error);
-      toast.error(t.app.failedDelete(extractErrorMessage(error, t.app.unknownError)));
-    } finally {
-      setDeleteSubmitting(false);
-    }
-  };
-
-  const isSelectedBusy = Boolean(selectedProject && actionProjectId === selectedProject.id);
-  const selectedRuntime = selectedProject?.runtimeMode || 'uv';
 
   return (
-    <div dir={direction} className="app-bg min-h-screen text-[var(--mamp-text)]">
-      <div className="mamp-window flex h-screen flex-col">
-        <header className="mamp-toolbar">
-          <div className="flex min-w-0 items-center gap-3">
-            <img
-              src={djampMark}
-              alt="DJAMP PRO"
-              className="h-9 w-9 rounded-lg border border-[var(--line-strong)] bg-[var(--well)] p-1 object-contain"
-            />
-            <div className="min-w-0">
-              <div className="truncate text-[15px] font-semibold tracking-tight text-[var(--text-1)]">DJAMP PRO</div>
-              <div className="truncate text-[11px] text-[var(--mamp-text-dim)]">{t.app.subtitle}</div>
-            </div>
-          </div>
-
-          <div className="min-w-0 flex-1" />
-
-          <div className="flex items-stretch gap-1.5">
-            <ToolbarAction
-              icon={Plus}
-              label={t.app.addProject}
-              onClick={() => setShowAddModal(true)}
-            />
-            <ToolbarAction
-              icon={Globe}
-              label={t.app.openSite}
-              onClick={() => void handleOpenSelectedSite()}
-              disabled={!selectedProject || selectedProject.status !== 'running'}
-            />
-            <ToolbarAction
-              icon={Code}
-              label={t.app.editor}
-              onClick={() => void handleOpenSelectedEditor()}
-              disabled={!selectedProject}
-            />
-            <ToolbarAction
-              icon={RefreshCw}
-              label={t.app.restart}
-              onClick={() => selectedProject && void handleRestartProject(selectedProject.id)}
-              disabled={!selectedProject || isSelectedBusy}
-              busy={isSelectedBusy && actionKind === 'restart'}
-            />
-            {selectedProject?.status === 'running' ? (
-              <ToolbarAction
-                icon={Square}
-                label={isSelectedBusy && actionKind === 'stop' ? t.app.stopping : t.app.stop}
-                onClick={() => selectedProject && void handleStopProject(selectedProject.id)}
-                disabled={!selectedProject || isSelectedBusy}
-                busy={isSelectedBusy && actionKind === 'stop'}
-                tone="stop"
-              />
-            ) : (
-              <ToolbarAction
-                icon={Play}
-                label={isSelectedBusy && actionKind === 'start' ? t.app.starting : t.app.start}
-                onClick={() => selectedProject && void handleStartProject(selectedProject.id)}
-                disabled={!selectedProject || isSelectedBusy}
-                busy={isSelectedBusy && actionKind === 'start'}
-                tone="start"
-              />
-            )}
-            <ToolbarAction
-              icon={Settings}
-              label={t.app.settings}
-              onClick={() => setShowSettings(true)}
-            />
-
-            <div
-              role="group"
-              aria-label={t.common.language}
-              className="ms-2 inline-flex items-center self-center rounded-lg border border-[var(--line)] bg-[var(--well)] p-0.5"
+    <div className="flex h-screen flex-col">
+      <Toolbar
+        project={project}
+        condition={project && conditionOf(state, project)}
+        canAdd={ready}
+        onAdd={() => setAdding(true)}
+        settingsOpen={settingsTab !== null}
+        onToggleSettings={() => setSettingsTab(settingsTab ? null : 'general')}
+      />
+      <div className="flex min-h-0 flex-1">
+        <Sidebar
+          searchRef={searchRef}
+          selectedId={selected?.id ?? null}
+          editedIds={editedIds}
+          settingsTab={settingsTab}
+          onSelect={selectProject}
+          onOpenSettings={setSettingsTab}
+          canAdd={ready}
+          onAdd={() => setAdding(true)}
+          onDelete={() => project && setDeletingId(project.id)}
+        />
+        <main className="flex min-w-0 flex-1 flex-col bg-[var(--content)]">
+          {connection.phase === 'lost' && (
+            <Notice
+              tone="warn"
+              title={t.startup.lostTitle}
+              className="m-4 mb-0 shrink-0"
+              actions={
+                <Button size="sm" onClick={() => projectStore.retry()}>
+                  {t.startup.tryNow}
+                </Button>
+              }
             >
-              {LOCALES.map((item) => {
-                const isActive = locale === item;
-                const label = item === 'en' ? t.common.english : t.common.arabic;
-                return (
-                  <button
-                    key={item}
-                    onClick={() => setLocale(item)}
-                    className={cn(
-                      'rounded-md px-2.5 py-1.5 text-[11px] font-medium transition',
-                      isActive
-                        ? 'bg-[var(--surface-4)] text-[var(--text-1)]'
-                        : 'text-[var(--text-2)] hover:text-[var(--text-1)]',
-                    )}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </header>
-
-        <div className="min-h-0 flex flex-1">
-          <aside className="mamp-sidebar flex w-[19.5rem] min-w-[19.5rem] flex-col">
-            <div className="flex items-center justify-between border-b border-[var(--line)] px-4 py-2.5 text-[11px] font-medium text-[var(--text-3)]">
-              <span>{t.app.sidebarName}</span>
-              <span>{t.app.allProjects}</span>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              <ProjectList
-                projects={projects}
-                selectedId={selectedProject?.id}
-                onSelect={setSelectedProject}
-                onAddProject={() => setShowAddModal(true)}
-                loading={loading}
-              />
-            </div>
-
-            <div className="flex items-center justify-between border-t border-[var(--line)] px-3 py-2.5">
-              <span className="text-[11px] font-medium text-[var(--text-3)]">{t.app.projectCount(projects.length)}</span>
-              <button
-                onClick={() => void loadProjects()}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[var(--text-2)] transition hover:bg-[var(--fill-2)] hover:text-[var(--text-1)]"
-              >
-                <RefreshCw size={13} />
-                {t.app.refreshList}
-              </button>
-            </div>
-          </aside>
-
-          <main className="mamp-content flex min-w-0 flex-1 flex-col">
-            {selectedProject ? (
-              <>
-                <div className="border-b border-[var(--line)] px-6 py-5">
-                  <div className="flex items-start justify-between gap-6">
-                    <div className="flex min-w-0 items-start gap-4">
-                      <ProjectAvatar name={selectedProject.name} size="md" />
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-medium text-[var(--text-3)]">
-                          {t.projectCard.sectionProject}
-                        </div>
-                        <h2 className="truncate text-[22px] font-semibold tracking-[-0.01em] text-[var(--text-1)]">
-                          {selectedProject.name}
-                        </h2>
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <span
-                            className={cn(
-                              'inline-flex items-center gap-2 rounded-full bg-[var(--fill-1)] px-2.5 py-1 text-[12px]',
-                              getStatusColor(selectedProject.status),
-                            )}
-                          >
-                            <span className={statusDotClass(selectedProject.status)} />
-                            {t.common.status[selectedProject.status]}
-                          </span>
-                          <span className="inline-flex items-center gap-2 rounded-full bg-[var(--fill-1)] px-2.5 py-1 text-[12px] text-[var(--text-2)]">
-                            <Globe size={14} />
-                            {selectedProject.domain}
-                          </span>
-                          <span className="inline-flex items-center gap-2 rounded-full bg-[var(--fill-1)] px-2.5 py-1 text-[12px] text-[var(--text-2)]">
-                            {t.common.runtimeModes[selectedRuntime]}
-                          </span>
-                          {selectedProject.database.type !== 'none' && (
-                            <span className="inline-flex items-center gap-2 rounded-full bg-[var(--fill-1)] px-2.5 py-1 text-[12px] text-[var(--text-2)]">
-                              <Database size={14} />
-                              {t.common.databaseTypes[selectedProject.database.type]}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="hidden max-w-[24rem] text-end lg:block">
-                      <div className="text-[11px] font-medium text-[var(--text-3)]">
-                        {t.projectCard.projectPath}
-                      </div>
-                      <div className="mt-1 truncate font-mono text-sm text-[var(--mamp-text-muted)]">
-                        {selectedProject.path}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 border-t border-[var(--line)] pt-4">
-                    <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--well)] p-0.5">
-                      {APP_TABS.map((tab) => (
-                        <button
-                          key={tab}
-                          onClick={() => setActiveTab(tab)}
-                          className={cn(
-                            'rounded-md px-3 py-1.5 text-[12.5px] font-medium transition',
-                            activeTab === tab
-                              ? 'bg-[var(--surface-4)] text-[var(--text-1)]'
-                              : 'text-[var(--text-2)] hover:text-[var(--text-1)]',
-                          )}
-                        >
-                          {t.app.tabs[tab]}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <section className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-                  {activeTab === 'projects' && (
-                    <ProjectCard
-                      project={selectedProject}
-                      onDelete={() => handleDeleteProject(selectedProject)}
-                    />
-                  )}
-
-                  {activeTab === 'logs' && (
-                    <div className="mamp-section">
-                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-4">
-                        <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--well)] p-0.5">
-                          {LOG_SOURCES.map((source) => (
-                            <button
-                              key={source}
-                              onClick={() => setLogsSource(source)}
-                              className={cn(
-                                'rounded-md px-3 py-1.5 text-[12.5px] font-medium transition',
-                                logsSource === source
-                                  ? 'bg-[var(--surface-4)] text-[var(--text-1)]'
-                                  : 'text-[var(--text-2)] hover:text-[var(--text-1)]',
-                              )}
-                            >
-                              {t.app.logSources[source]}
-                            </button>
-                          ))}
-                        </div>
-                        <span className="text-xs text-[var(--mamp-text-muted)]">
-                          {logsLoading ? t.common.loading : t.app.autoRefreshing}
-                        </span>
-                      </div>
-
-                      <pre className="mamp-console mt-4">{logsText || t.app.noLogs}</pre>
-                    </div>
-                  )}
-
-                  {activeTab === 'environment' && (
-                    <div className="mamp-section">
-                      <div className="mamp-section-title">{t.app.environmentVariables}</div>
-                      <p className="mb-4 text-sm text-[var(--mamp-text-muted)]">
-                        {t.app.environmentDescription}
-                      </p>
-                      {Object.entries(selectedProject.environmentVars || {}).length === 0 ? (
-                        <div className="rounded-lg border border-[var(--line)] bg-[var(--well)] p-4 text-sm text-[var(--mamp-text-muted)]">
-                          {t.app.environmentEmpty}
-                        </div>
-                      ) : (
-                        <div className="space-y-0 divide-y divide-[var(--line)]">
-                          {Object.entries(selectedProject.environmentVars).map(([key, value]) => (
-                            <div
-                              key={key}
-                              className="grid gap-3 py-3 md:grid-cols-[12rem_minmax(0,1fr)]"
-                            >
-                              <span className="break-all font-mono text-[13px] text-[var(--mamp-text-dim)]">
-                                {key}
-                              </span>
-                              <span className="min-w-0 break-all whitespace-pre-wrap rounded-md border border-[var(--line)] bg-[var(--well)] px-3 py-2 font-mono text-[13px] text-[var(--mamp-text)]">
-                                {value}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </section>
-              </>
-            ) : (
-              <div className="flex flex-1 items-center justify-center">
-                <div className="max-w-md text-center">
-                  <Globe size={56} className="mx-auto mb-4 text-[var(--mamp-text-dim)]" />
-                  <h2 className="mb-2 text-2xl font-semibold text-[var(--text-1)]">{t.app.noProjectSelected}</h2>
-                  <p className="text-sm text-[var(--mamp-text-muted)]">{t.app.noProjectSelectedDescription}</p>
-                </div>
-              </div>
-            )}
-          </main>
-        </div>
+              {t.startup.lostNext}
+            </Notice>
+          )}
+          {mainArea()}
+        </main>
       </div>
 
-      {showAddModal && <AddProjectModal onClose={() => setShowAddModal(false)} onAdd={loadProjects} />}
-      {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
-
-      {deleteModalProject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-xl border border-red-500/30 bg-[var(--mamp-panel)] p-5 shadow-[0_25px_60px_rgba(0,0,0,0.45)]">
-            <h3 className="text-[17px] font-semibold text-[var(--danger-text)]">{t.app.deleteProjectTitle}</h3>
-            <p className="mt-3 text-sm text-[var(--mamp-text)]">
-              {t.app.deleteProjectIntro(deleteModalProject.name)}
-            </p>
-            <p className="mt-2 text-sm text-[var(--mamp-text-muted)]">{t.app.deleteProjectNote}</p>
-
-            <label className="mt-4 block text-sm font-medium text-[var(--mamp-text)]">
-              {t.app.deleteProjectConfirm(deleteModalProject.name)}
-            </label>
-            <input
-              autoFocus
-              value={deleteConfirmName}
-              onChange={(event) => setDeleteConfirmName(event.target.value)}
-              className="mt-2 w-full rounded-[7px] border border-[var(--line-strong)] bg-[var(--well)] px-3 py-2 text-sm text-[var(--text-1)] outline-none transition focus:border-red-400/70"
-              placeholder={deleteModalProject.name}
-            />
-
-            <div className="mt-5 flex items-center justify-end gap-2">
-              <button
-                onClick={closeDeleteModal}
-                disabled={deleteSubmitting}
-                className="rounded-[7px] border border-[var(--line-strong)] bg-[var(--fill-1)] px-4 py-2 text-sm font-medium text-[var(--mamp-text)] transition hover:bg-[var(--fill-2)] disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t.common.cancel}
-              </button>
-              <button
-                onClick={handleConfirmDeleteProject}
-                disabled={deleteSubmitting || deleteConfirmName.trim() !== deleteModalProject.name.trim()}
-                className="rounded-[7px] border border-red-400/30 bg-red-500/15 px-4 py-2 text-sm font-medium text-[var(--danger-text)] transition hover:bg-red-500/25 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {deleteSubmitting ? t.app.deleting : t.app.deleteProjectTitle}
-              </button>
-            </div>
-          </div>
-        </div>
+      {adding && (
+        <AddProjectDialog
+          onClose={() => setAdding(false)}
+          onAdded={(id) => {
+            setAdding(false);
+            if (id) {
+              selectProject(id);
+              setProjectTab('general');
+            }
+          }}
+        />
       )}
+      {deleting && <DeleteProjectDialog project={deleting} onClose={() => setDeletingId(null)} />}
     </div>
   );
 }

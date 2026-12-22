@@ -18,7 +18,6 @@ export function I18nProvider({ children }: { children: ReactNode }) {
         locale,
         direction,
         setLocale,
-        toggleLocale: () => setLocale((current) => (current === 'en' ? 'ar' : 'en')),
         t: messages[locale],
       }}
     >
