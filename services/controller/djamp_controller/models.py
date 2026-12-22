@@ -27,6 +27,17 @@ class CacheConfig(BaseModel):
     port: int = MANAGED_REDIS_PORT
 
 
+class ProjectService(BaseModel):
+    """A MySQL or Redis server that a project uses."""
+
+    id: Literal["mysql", "redis"]
+    address: str
+    # Whether it is DJAMP PRO's own, which starts with the project.
+    managed: bool
+    # Whether the project's `.env` names it.
+    named: bool
+
+
 class Project(BaseModel):
     id: str
     name: str
@@ -50,6 +61,8 @@ class Project(BaseModel):
     cache: CacheConfig = Field(default_factory=CacheConfig)
     status: Literal["stopped", "starting", "running", "stopping", "error"] = "stopped"
     environmentVars: Dict[str, str] = Field(default_factory=dict)
+    # Worked out from the settings and the `.env` whenever the window asks, never stored.
+    services: List[ProjectService] = Field(default_factory=list)
     createdAt: str
     runtimeMode: Literal["uv", "conda", "system", "custom"] = "uv"
     condaEnv: str = ""

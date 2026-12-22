@@ -144,6 +144,42 @@ if "--initialize-insecure" in args:
 os.chdir(folder)
 serve(option("--bind-address"), option("--port"), lambda client: client.sendall(b"J\\0\\0\\0\\x0a8"))
 """,
+    # Knows databases, accounts and up to two passwords of each, like the real one's server.
+    "mysql": """
+import json, re
+sql = sys.stdin.read()
+with open(os.path.join(here, "mysql-calls"), "a") as file:
+    file.write(json.dumps({{"args": args, "stdin": sql, "password": os.environ["MYSQL_PWD"]}}) + "\\n")
+try:
+    socket.create_connection((option("--host"), int(option("--port"))), timeout=1).close()
+except OSError:
+    sys.exit("ERROR 2003 (HY000): Can't connect to MySQL server")
+known = json.loads(note("mysql-accounts") or '{{"databases": [], "passwords": {{"root": [""]}}, "grants": []}}')
+user = option("--user")
+if os.environ["MYSQL_PWD"] not in known["passwords"].get(user, []):
+    sys.exit("ERROR 1045 (28000): Access denied for user '" + user + "'@'localhost'")
+for arg in args:
+    name = arg.partition("--database=")[2]
+    if name and (name not in known["databases"] or user != "root" and [user, name] not in known["grants"]):
+        sys.exit("ERROR 1049 (42000): Unknown database '" + name + "'")
+for line in sql.splitlines():
+    if database := re.fullmatch("CREATE DATABASE IF NOT EXISTS `(.+)`;", line):
+        known["databases"].append(database[1])
+    elif grant := re.fullmatch("GRANT ALL PRIVILEGES ON `(.+)`.[*] TO '(.+)'@'localhost';", line):
+        known["grants"].append([grant[2], grant[1]])
+    elif account := re.fullmatch("(CREATE|ALTER) USER (IF NOT EXISTS )?'(.+)'@'localhost' IDENTIFIED BY '(.*)'( RETAIN CURRENT PASSWORD)?;", line):
+        action, _, name, text, retain = account.groups()
+        password = re.sub(r"''|\\\\\\\\", lambda pair: pair[0][0], text)
+        current = known["passwords"].setdefault(name, [password])
+        if retain and not current[0]:
+            sys.exit("ERROR 3878 (HY000): Empty password can not be retained as second password for user")
+        if action == "ALTER":
+            known["passwords"][name] = [password, *(current[:1] if retain else current[1:])]
+    elif line != "SELECT 1;":
+        sys.exit("ERROR 1064 (42000): You have an error in your SQL syntax near " + line)
+with open(os.path.join(here, "mysql-accounts"), "w") as file:
+    json.dump(known, file)
+""",
     "redis-server": """
 settings = {{}}
 with open(args[0]) as file:
@@ -221,7 +257,7 @@ for name in names:
 
 _PROGRAMS = {
     "postgres": ("postgres", "initdb", "pg_isready", "pg_config", "psql"),
-    "mysql": ("mysqld",),
+    "mysql": ("mysqld", "mysql"),
     "redis": ("redis-server",),
     "qdrant": ("qdrant",),
     "chroma": ("chroma",),

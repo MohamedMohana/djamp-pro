@@ -12,43 +12,16 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fake_services import FakeHomebrew, free_port, is_listening, read_calls
+from fake_services import is_listening, read_calls
 
 import djamp_controller.main as main
 from djamp_controller import database
-from djamp_controller.local_services import programs, routes
-from djamp_controller.local_services.manager import ServiceManager
-from djamp_controller.local_services.mysql import MySQLService
-from djamp_controller.local_services.postgres import PostgresService
-from djamp_controller.local_services.redis import RedisService
+from djamp_controller.local_services import routes
 from djamp_controller.models import DatabaseConfig, Project, Registry
-from djamp_controller.paths import ensure_dirs, paths, service_log_path
+from djamp_controller.paths import paths, service_log_path
 from djamp_controller.registry import load_registry_sync, save_registry_sync
 
 PROJECT_ID = "f14ce00d-3fd8-47ae-b76c-5ab5c4acb522"
-
-
-@pytest.fixture
-def homebrew(tmp_path, monkeypatch) -> FakeHomebrew:
-    monkeypatch.setenv("DJAMP_HOME", str(tmp_path / "DJAMP PRO"))
-    ensure_dirs()
-    fake = FakeHomebrew(paths()["home"] / "homebrew")
-    monkeypatch.setattr(programs, "HOMEBREW_PREFIXES", (fake.prefix,))
-    monkeypatch.setattr(programs, "_find_allowed_executable", lambda *args: None)
-    return fake
-
-
-@pytest.fixture
-def manager(homebrew, monkeypatch):
-    created = ServiceManager(
-        [PostgresService(free_port()), MySQLService(free_port()), RedisService(free_port())]
-    )
-    for module in (routes, database, main):
-        monkeypatch.setattr(module, "MANAGER", created)
-    yield created
-    homebrew.release()
-    created.begin_shutdown()
-    created.finish_shutdown(10)
 
 
 async def request(method: str, path: str, body: Any = None) -> Tuple[int, Any]:
