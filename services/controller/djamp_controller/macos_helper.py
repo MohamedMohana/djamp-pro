@@ -341,7 +341,9 @@ def _render_macos_helper_install_script(
         f'/usr/bin/install -m 644 -o {owner} -g {group} "$work/plist" {installed_plist}',
         f"/bin/launchctl bootout system {installed_plist} >/dev/null 2>&1 || true",
         f"/bin/launchctl bootstrap system {installed_plist}",
-        f"/bin/launchctl kickstart -k system/{shlex.quote(MACOS_HELPER_LABEL)}",
+        # Not `kickstart -k`: bootstrap has just started the new helper, and launchd
+        # waits ten seconds before it starts a killed service again.
+        f"/bin/launchctl kickstart system/{shlex.quote(MACOS_HELPER_LABEL)}",
     ]
     return "; ".join(steps)
 

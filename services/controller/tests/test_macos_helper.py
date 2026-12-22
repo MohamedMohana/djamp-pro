@@ -167,7 +167,7 @@ def test_packaged_app_installs_the_helper_it_ships(mac, packaged_app) -> None:
     assert mac.launchctl_calls == [
         f"bootout system {mac.plist}",
         f"bootstrap system {mac.plist}",
-        "kickstart -k system/com.djamp.pro.helperd",
+        "kickstart system/com.djamp.pro.helperd",
     ]
 
 
