@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
@@ -52,8 +53,12 @@ class _Job:
         self.formulas = formulas
         self.log = log
         self.running = True
+        # Whether its turn has come.
+        self.begun = False
         self.cancelled = False
         self.process: Optional["subprocess.Popen[bytes]"] = None
+        # Where Homebrew puts what it downloads for this job.
+        self.downloads: Optional[Path] = None
         self.problem: Optional[ServiceProblem] = None
 
 
@@ -71,20 +76,19 @@ class HomebrewInstaller:
         self._turn = threading.Lock()
 
     def begin(self, service: LocalService, formulas: Tuple[str, ...]) -> None:
-        brew = brew_program()
-        if brew is None:
-            raise ServiceProblem(
-                "homebrew_missing",
-                f"Homebrew is not installed. Get it from {HOMEBREW_URL}.",
-                url=HOMEBREW_URL,
-            )
+        """Returns at once. How it goes, and what stands in its way, is in status()."""
         with self._jobs_lock:
             current = self._jobs.get(service.id)
             if current is not None and current.running:
                 return
-            _refuse_without_space(brew, service)
             job = _Job(formulas, service_log_path(f"{service.id}-install"))
             self._jobs[service.id] = job
+            try:
+                brew = _homebrew_with_space_for(service, formulas)
+            except ServiceProblem as problem:
+                job.problem = problem
+                job.running = False
+                return
         threading.Thread(
             target=self._run, args=(brew, service, job), name=f"install-{service.id}", daemon=True
         ).start()
@@ -92,9 +96,12 @@ class HomebrewInstaller:
     def cancel(self, service_id: str) -> None:
         with self._jobs_lock:
             job = self._jobs.get(service_id)
-        if job is not None and job.running:
+            if job is None or not job.running:
+                return
             job.cancelled = True
-            _interrupt(job)
+            if not job.begun:
+                job.running = False
+        _interrupt(job)
 
     def cancel_all(self) -> None:
         for service_id in list(self._jobs):
@@ -103,17 +110,22 @@ class HomebrewInstaller:
     def status(self, service_id: str) -> Dict[str, Any]:
         with self._jobs_lock:
             job = self._jobs.get(service_id)
-        if job is None:
-            return {"running": False, "progress": "", "problem": None}
+        running = job is not None and job.running
+        problem = job.problem if job is not None else None
         return {
-            "running": job.running,
-            "progress": _progress(job.log) if job.running else "",
-            "problem": job.problem.as_dict() if job.problem else None,
+            "running": running,
+            "step": _step(job) if job is not None and running else "",
+            "downloadedMegabytes": _megabytes_in(job.downloads) if job is not None and running else 0,
+            "problem": problem.as_dict() if problem else None,
         }
 
     def _run(self, brew: Path, service: LocalService, job: _Job) -> None:
         try:
             with self._turn:
+                with self._jobs_lock:
+                    if job.cancelled:
+                        return
+                    job.begun = True
                 self._install(brew, service, job)
         except ServiceProblem as problem:
             job.problem = problem
@@ -123,8 +135,6 @@ class HomebrewInstaller:
             job.running = False
 
     def _install(self, brew: Path, service: LocalService, job: _Job) -> None:
-        if job.cancelled:
-            return
         home = paths()["home"]
         env = {key: value for key, value in os.environ.items() if _PASSED_ON.fullmatch(key)}
         env.update(_BREW_SETTINGS)
@@ -140,6 +150,7 @@ class HomebrewInstaller:
         with tempfile.TemporaryDirectory(prefix="djamp-homebrew-") as downloads:
             _share_package_list(brew, Path(downloads), env)
             env["HOMEBREW_CACHE"] = downloads
+            job.downloads = Path(downloads)
             with open(job.log, "wb") as log:
                 log.write(f"$ {install_command(job.formulas)}\n".encode("utf-8"))
                 log.flush()
@@ -164,10 +175,17 @@ class HomebrewInstaller:
             raise _install_failed(job, f"Homebrew finished, but {service.name} was not found.")
 
 
-def _refuse_without_space(brew: Path, service: LocalService) -> None:
+def _homebrew_with_space_for(service: LocalService, formulas: Tuple[str, ...]) -> Path:
+    brew = brew_program()
+    if brew is None:
+        raise ServiceProblem(
+            "homebrew_missing",
+            f"Homebrew is not installed. Get it from {HOMEBREW_URL}.",
+            url=HOMEBREW_URL,
+        )
     free = shutil.disk_usage(brew.parent).free // 1_000_000
     # Both at the same time: a download is deleted after it was installed.
-    needed = service.size.download + service.size.disk
+    needed = sum(service.missing_size(formulas))
     if free < needed:
         raise ServiceProblem(
             "disk_full",
@@ -175,6 +193,7 @@ def _refuse_without_space(brew: Path, service: LocalService) -> None:
             needed=needed,
             free=free,
         )
+    return brew
 
 
 def _share_package_list(brew: Path, downloads: Path, env: Dict[str, str]) -> None:
@@ -220,10 +239,31 @@ def _interrupt(job: _Job) -> None:
         pass
 
 
-def _progress(log: Path) -> str:
-    """Homebrew's latest heading, such as "Downloading ..." or "Pouring ..."."""
-    headings = [line for line in _tail_file(log, 8000).splitlines() if line.startswith("==> ")]
-    return headings[-1][4:].strip()[:200] if headings else ""
+def _step(job: _Job) -> str:
+    """How far a running install is: one of a few words that the interface translates."""
+    if job.cancelled:
+        return "cancelling"
+    if job.process is None:
+        return "preparing" if job.begun else "waiting"
+    # Homebrew prints "==> Fetching downloads for: ..." and then "==> Pouring ...".
+    text = _tail_file(job.log, 200_000)
+    if re.search(r"^==> (?:Pouring|Installing) ", text, re.MULTILINE):
+        return "installing"
+    return "downloading" if re.search(r"^==> Fetching ", text, re.MULTILINE) else "preparing"
+
+
+def _megabytes_in(folder: Optional[Path]) -> int:
+    """What was downloaded so far, unfinished files included. Links are not followed: the
+    package list that Homebrew shares with its usual folder is not part of it."""
+    total = 0
+    for directory, _, names in os.walk(folder or ""):
+        for name in names:
+            try:
+                info = os.lstat(os.path.join(directory, name))
+            except OSError:  # Renamed or deleted meanwhile.
+                continue
+            total += info.st_size if stat.S_ISREG(info.st_mode) else 0
+    return total // 1_000_000
 
 
 def _errors(log: Path) -> str:

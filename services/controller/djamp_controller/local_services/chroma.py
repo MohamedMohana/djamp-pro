@@ -62,7 +62,7 @@ class ChromaService(LocalService):
         program = str(installation.bin_dir / self.program)
         return [program, "run", "--path", str(folder), "--host", HOST, "--port", str(self.port)]
 
-    def is_ready(self, installation: Installation) -> bool:
+    def is_ready(self, installation: Installation, folder: Path) -> bool:
         return web_page_answers(self.port, "/api/v2/heartbeat")
 
     def connection(self) -> Dict[str, Any]:

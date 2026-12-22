@@ -6,7 +6,7 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import Any, Optional, Tuple
+from typing import Any, Tuple
 
 import pytest
 
@@ -22,7 +22,7 @@ from djamp_controller.local_services.mysql import MySQLService
 from djamp_controller.local_services.postgres import PostgresService
 from djamp_controller.local_services.redis import RedisService
 from djamp_controller.models import DatabaseConfig, Project, Registry
-from djamp_controller.paths import ensure_dirs, paths
+from djamp_controller.paths import ensure_dirs, paths, service_log_path
 from djamp_controller.registry import load_registry_sync, save_registry_sync
 
 PROJECT_ID = "f14ce00d-3fd8-47ae-b76c-5ab5c4acb522"
@@ -51,14 +51,10 @@ def manager(homebrew, monkeypatch):
     created.finish_shutdown(10)
 
 
-async def request(
-    method: str, path: str, body: Any = None, origin: Optional[str] = None
-) -> Tuple[int, Any]:
+async def request(method: str, path: str, body: Any = None) -> Tuple[int, Any]:
     """One request through the whole application, without a server."""
     path, _, query = path.partition("?")
     headers = [(b"host", b"127.0.0.1:8765"), (b"content-type", b"application/json")]
-    if origin is not None:
-        headers.append((b"origin", origin.encode()))
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},
@@ -86,8 +82,8 @@ async def request(
     return sent[0]["status"], json.loads(content) if content else None
 
 
-def call(method: str, path: str, body: Any = None, origin: Optional[str] = None) -> Tuple[int, Any]:
-    return asyncio.run(request(method, path, body, origin))
+def call(method: str, path: str, body: Any = None) -> Tuple[int, Any]:
+    return asyncio.run(request(method, path, body))
 
 
 def states(overview: Any) -> dict:
@@ -107,20 +103,20 @@ def test_the_list_has_what_the_screen_shows(homebrew, manager) -> None:
         "redis": "stopped",
     }
     assert overview["homebrew"]["installed"] is True
-    assert overview["startOnLaunch"] is False
     assert set(overview["services"][0]) == {
         "id",
         "name",
         "kind",
         "state",
         "problem",
-        "enabled",
+        "startOnLaunch",
         "version",
         "versions",
         "features",
         "port",
         "pid",
         "dataFolder",
+        "dataFolderExists",
         "logPath",
         "connection",
         "consoleUrl",
@@ -130,8 +126,9 @@ def test_the_list_has_what_the_screen_shows(homebrew, manager) -> None:
 
 def test_start_and_stop_answer_with_the_new_state(homebrew, manager) -> None:
     homebrew.add("redis", "redis", "8.12.2")
+    assert call("GET", "/api/services/redis")[1]["dataFolderExists"] is False
     status, redis = call("POST", "/api/services/redis/start")
-    assert (status, redis["state"]) == (200, "running")
+    assert (status, redis["state"], redis["dataFolderExists"]) == (200, "running", True)
     assert call("GET", "/api/services/redis")[1]["pid"] == redis["pid"]
     log = call("GET", "/api/services/redis/logs")[1]
     assert "# DJAMP PRO start" in log
@@ -168,19 +165,19 @@ def test_a_long_start_goes_on_after_the_answer(homebrew, manager, monkeypatch) -
     asyncio.run(scenario())
 
 
-def test_start_all_starts_the_ones_that_are_switched_on(homebrew, manager) -> None:
+def test_start_all_and_stop_all_mean_every_installed_service(homebrew, manager) -> None:
     homebrew.add("redis", "redis", "8.12.2")
-    homebrew.add("mysql@8.4", "mysql", "8.4.13")
-    assert call("PATCH", "/api/services/redis", {"enabled": True})[1]["enabled"] is True
-    assert load_registry_sync().settings.enabledServices == ["redis"]
+    folder = homebrew.add("mysql@8.4", "mysql", "8.4.13")
+    (folder / "crash").write_text("[ERROR] the disk is full")
     _, overview = call("POST", "/api/services/start")
-    assert (states(overview)["redis"], states(overview)["mysql"]) == ("running", "stopped")
-    # "Stop all" includes the ones that were started one by one.
-    call("POST", "/api/services/mysql/start")
+    # One that fails does not keep the others from starting, and says why.
+    assert states(overview) == {"postgres": "not_installed", "mysql": "error", "redis": "running"}
+    assert overview["services"][1]["problem"]["code"] == "start_failed"
+    (folder / "crash").unlink()
+    _, overview = call("POST", "/api/services/start")
+    assert (states(overview)["mysql"], states(overview)["redis"]) == ("running", "running")
     _, overview = call("POST", "/api/services/stop")
-    assert (states(overview)["redis"], states(overview)["mysql"]) == ("stopped", "stopped")
-    assert call("PATCH", "/api/services/redis", {"enabled": False})[1]["enabled"] is False
-    assert load_registry_sync().settings.enabledServices == []
+    assert (states(overview)["mysql"], states(overview)["redis"]) == ("stopped", "stopped")
 
 
 def test_the_version_changes_only_while_the_service_is_stopped(homebrew, manager) -> None:
@@ -198,35 +195,13 @@ def test_the_version_changes_only_while_the_service_is_stopped(homebrew, manager
 def test_the_settings_screen_cannot_undo_a_change_made_here(homebrew, manager) -> None:
     homebrew.add("postgresql@14", "postgres", "14.24")
     before = call("GET", "/api/settings")[1]
-    call("PATCH", "/api/services/postgres", {"enabled": True, "version": "14"})
+    call("PATCH", "/api/services/postgres", {"startOnLaunch": True, "version": "14"})
     # It sends everything it loaded, with one change.
-    status, after = call("PATCH", "/api/settings", {**before, "startServicesOnLaunch": True})
+    status, after = call("PATCH", "/api/settings", {**before, "restoreOnQuit": False})
     assert status == 200
-    assert after["startServicesOnLaunch"] is True
-    assert after["enabledServices"] == ["postgres"]
+    assert after["restoreOnQuit"] is False
+    assert after["servicesOnLaunch"] == ["postgres"]
     assert after["serviceVersions"] == {"postgres": "14"}
-
-
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("POST", "/api/services/start"),
-        ("POST", "/api/services/stop"),
-        ("POST", "/api/services/redis/start"),
-        ("POST", "/api/services/redis/stop"),
-        ("POST", "/api/services/redis/install"),
-        ("DELETE", "/api/services/redis/install"),
-        ("PATCH", "/api/services/redis"),
-    ],
-)
-def test_only_the_app_can_change_something(homebrew, manager, method, path) -> None:
-    for origin in ("https://example.com", "null", "http://localhost:1420.example.com"):
-        assert call(method, path, {"enabled": True}, origin=origin)[0] == 403
-    assert homebrew.calls == []
-    assert load_registry_sync().settings.enabledServices == []
-    # The interface in development mode.
-    allowed = call("PATCH", "/api/services/redis", {"enabled": True}, "http://localhost:1420")
-    assert allowed[0] == 200
 
 
 @pytest.mark.parametrize(
@@ -243,7 +218,7 @@ def test_only_the_app_can_change_something(homebrew, manager, method, path) -> N
     ],
 )
 def test_unknown_services_are_refused(homebrew, manager, method, path) -> None:
-    assert call(method, path, {"enabled": True})[0] == 404
+    assert call(method, path, {"startOnLaunch": True})[0] == 404
 
 
 def test_install_and_its_log(homebrew, manager) -> None:
@@ -259,25 +234,27 @@ def test_install_and_its_log(homebrew, manager) -> None:
     assert call("GET", "/api/services/redis/logs?source=other")[0] == 422
 
     (homebrew.prefix / "bin" / "brew").unlink()
-    status, answer = call("POST", "/api/services/mysql/install")
-    assert status == 409
-    assert answer["detail"] == "Homebrew is not installed. Get it from https://brew.sh."
+    status, mysql = call("POST", "/api/services/mysql/install")
+    assert (status, mysql["install"]["problem"]["code"]) == (200, "homebrew_missing")
 
 
 # When the app opens and quits
 
 
-@pytest.mark.parametrize("on_launch", [True, False])
-def test_services_start_with_the_app_when_the_user_wants_it(homebrew, manager, on_launch) -> None:
+def test_only_the_chosen_services_start_with_the_app(homebrew, manager) -> None:
     homebrew.add("redis", "redis", "8.12.2")
     homebrew.add("mysql@8.4", "mysql", "8.4.13")
-    registry = load_registry_sync()
-    registry.settings.enabledServices = ["redis"]
-    registry.settings.startServicesOnLaunch = on_launch
-    save_registry_sync(registry)
+    redis = call("PATCH", "/api/services/redis", {"startOnLaunch": True})[1]
+    assert (redis["startOnLaunch"], redis["state"]) == (True, "stopped")
     asyncio.run(routes.open_services())
-    assert manager.is_running("redis") is on_launch
+    assert manager.is_running("redis") is True
     assert manager.is_running("mysql") is False
+
+    call("POST", "/api/services/stop")
+    assert call("PATCH", "/api/services/redis", {"startOnLaunch": False})[1]["startOnLaunch"] is False
+    assert load_registry_sync().settings.servicesOnLaunch == []
+    asyncio.run(routes.open_services())
+    assert manager.is_running("redis") is False
 
 
 def test_quitting_stops_projects_before_the_databases_they_use(homebrew, monkeypatch) -> None:
@@ -354,6 +331,17 @@ def test_the_buttons_of_a_project_use_the_same_server(homebrew, manager) -> None
     assert call("POST", f"{url}/stop") == (200, {"message": "postgres stopped"})
     assert call("POST", f"{url}/stop") == (200, {"message": "postgres already stopped"})
     assert not is_listening(port)
+
+
+@pytest.mark.parametrize("database_type", ["postgres", "mysql"])
+def test_the_logs_of_a_project_show_its_own_kind_of_database(
+    homebrew, manager, database_type
+) -> None:
+    for service_id in ("postgres", "mysql"):
+        service_log_path(service_id).write_text(f"{service_id} is ready\n")
+    save_project(database_type, 1)
+    answer = call("GET", f"/api/logs/{PROJECT_ID}/database")
+    assert answer == (200, f"{database_type} is ready\n")
 
 
 def test_a_project_learns_why_its_database_did_not_start(homebrew, manager) -> None:

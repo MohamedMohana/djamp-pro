@@ -7,6 +7,9 @@ import type {
   CommandResult,
   DetectionResult,
   HelperStatus,
+  LocalService,
+  LocalServicesOverview,
+  ProjectEnvironment,
 } from '../types';
 import { createMockApi } from './mock';
 
@@ -33,6 +36,7 @@ const tauriApi = {
     hosts?: CommandResult;
     proxy?: CommandResult;
     certificateWarning?: string;
+    environment?: ProjectEnvironment;
   }> => {
     return invoke('start_project', { id });
   },
@@ -165,6 +169,46 @@ const tauriApi = {
 
   getDatabaseAdminUrl: async (projectId: string): Promise<{ url: string }> => {
     return invoke('get_database_admin_url', { projectId });
+  },
+
+  // Databases that DJAMP PRO runs for all projects
+  getLocalServices: async (): Promise<LocalServicesOverview> => {
+    return invoke('get_local_services');
+  },
+
+  startAllLocalServices: async (): Promise<LocalServicesOverview> => {
+    return invoke('start_all_local_services');
+  },
+
+  stopAllLocalServices: async (): Promise<LocalServicesOverview> => {
+    return invoke('stop_all_local_services');
+  },
+
+  startLocalService: async (serviceId: string): Promise<LocalService> => {
+    return invoke('start_local_service', { serviceId });
+  },
+
+  stopLocalService: async (serviceId: string): Promise<LocalService> => {
+    return invoke('stop_local_service', { serviceId });
+  },
+
+  updateLocalService: async (
+    serviceId: string,
+    changes: { startOnLaunch?: boolean; version?: string },
+  ): Promise<LocalService> => {
+    return invoke('update_local_service', { serviceId, changes });
+  },
+
+  installLocalService: async (serviceId: string): Promise<LocalService> => {
+    return invoke('install_local_service', { serviceId });
+  },
+
+  cancelLocalServiceInstall: async (serviceId: string): Promise<void> => {
+    return invoke('cancel_local_service_install', { serviceId });
+  },
+
+  getLocalServiceLog: async (serviceId: string, source: 'service' | 'install'): Promise<string> => {
+    return invoke('get_local_service_log', { serviceId, source });
   },
 
   // Logs

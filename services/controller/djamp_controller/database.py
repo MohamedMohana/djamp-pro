@@ -4,10 +4,11 @@ import asyncio
 import html
 import os
 import re
+import secrets
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import quote_plus, urlparse
+from urllib.parse import urlparse
 
 from .domains import _join_marked_sections, _split_marked_sections
 from .local_services.base import ServiceProblem
@@ -19,6 +20,14 @@ from .subprocess_security import _find_allowed_executable, _run_blocking
 
 MANAGED_ENV_BEGIN = "# BEGIN DJAMP PRO MANAGED ENV"
 MANAGED_ENV_END = "# END DJAMP PRO MANAGED ENV"
+
+# The names come back quoted where SQL needs it, such as public."Order".
+LIST_TABLES_SQL = (
+    "SELECT quote_ident(table_schema) || '.' || quote_ident(table_name) AS table_name "
+    "FROM information_schema.tables "
+    "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') "
+    "ORDER BY 1;"
+)
 
 
 def _parse_dotenv_file(path: Path) -> Dict[str, str]:
@@ -307,6 +316,11 @@ def _run_postgres_query_text(project: Project, query: str) -> CommandResult:
         return CommandResult(success=False, error="Query is empty")
     if len(safe_query) > 20000:
         return CommandResult(success=False, error="Query is too long")
+    if safe_query.startswith("\\"):
+        return CommandResult(
+            success=False,
+            error="Only SQL runs here. For psql commands such as \\dt, open the database shell from DJAMP PRO.",
+        )
 
     db_name = (project.database.name or "postgres").strip() or "postgres"
     db_user = (project.database.username or "postgres").strip() or "postgres"
@@ -336,7 +350,11 @@ def _run_postgres_query_text(project: Project, query: str) -> CommandResult:
         "-",
     ]
 
-    return _run_blocking(command, Path(project.path), env=env, input_text=safe_query)
+    # psql has commands of its own, and some of them start programs or write files. Quoted
+    # as one value and run by \gexec, the text goes to the server without psql reading it.
+    quote = f"$djamp_{secrets.token_hex(8)}$"
+    script = f"SELECT {quote}{safe_query}{quote} \\gexec\n"
+    return _run_blocking(command, Path(project.path), env=env, input_text=script)
 
 
 def _parse_psql_result(output: str) -> Optional[Dict[str, Any]]:
@@ -440,6 +458,15 @@ def _render_psql_result_table(output: str) -> Tuple[str, int]:
     return summary + tools + table_html, row_count
 
 
+def _sql_button(css_class: str, query: str, label: str) -> str:
+    """Runs `query` as if it had been typed in. Not a link, because opening an address must
+    never run SQL."""
+    return (
+        f"<button class='{css_class}' form='run-sql' name='query' value='{html.escape(query)}'>"
+        f"{html.escape(label)}</button>"
+    )
+
+
 def _render_postgres_admin_html(
     project: Project,
     tables_output: str,
@@ -477,14 +504,7 @@ def _render_postgres_admin_html(
 
     if table_names:
         table_links = "".join(
-            (
-                "<a class='table-link' href='?query="
-                + quote_plus(f"SELECT * FROM {table} LIMIT 100;")
-                + "'>"
-                + html.escape(table)
-                + "</a>"
-            )
-            for table in table_names
+            _sql_button("table-link", f"SELECT * FROM {table} LIMIT 100;", table) for table in table_names
         )
     else:
         table_links = "<div class='empty-note'>No tables detected yet.</div>"
@@ -514,14 +534,6 @@ def _render_postgres_admin_html(
                     + html.escape(output_text)
                     + "</pre></div>"
                 )
-
-    now_query = quote_plus("SELECT NOW();")
-    tables_query = quote_plus(
-        "SELECT table_schema || '.' || table_name AS table_name "
-        "FROM information_schema.tables "
-        "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') "
-        "ORDER BY 1;"
-    )
 
     return f"""<!doctype html>
 <html lang='en'>
@@ -553,6 +565,7 @@ def _render_postgres_admin_html(
       font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
       min-height: 100vh;
     }}
+    button {{ font-family: inherit; cursor: pointer; }}
 
     .topbar {{
       background: linear-gradient(180deg, #f9fafc 0%, #edf1f6 100%);
@@ -669,9 +682,12 @@ def _render_postgres_admin_html(
 
     .table-link {{
       display: block;
+      width: 100%;
       padding: 8px 10px;
       color: #3f5064;
-      text-decoration: none;
+      text-align: left;
+      background: none;
+      border: 0;
       border-bottom: 1px solid #eef2f7;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
       font-size: 12px;
@@ -684,7 +700,6 @@ def _render_postgres_admin_html(
 
     .action-row {{ display: flex; gap: 8px; margin-bottom: 10px; }}
     .chip {{
-      text-decoration: none;
       border: 1px solid var(--line);
       background: var(--accent);
       color: #425469;
@@ -830,12 +845,14 @@ def _render_postgres_admin_html(
     </div>
   </header>
 
+  <form id='run-sql' method='post'></form>
+
   <nav class='tabs'>
-    <a class='tab active' href='?'>Databases</a>
-    <a class='tab' href='?query={now_query}'>SQL</a>
-    <a class='tab' href='?query={tables_query}'>Structure</a>
-    <a class='tab' href='?'>Status</a>
-    <a class='tab' href='?'>Settings</a>
+    <a class='tab active' href=''>Databases</a>
+    {_sql_button("tab", "SELECT NOW();", "SQL")}
+    {_sql_button("tab", LIST_TABLES_SQL, "Structure")}
+    <a class='tab' href=''>Status</a>
+    <a class='tab' href=''>Settings</a>
   </nav>
 
   <div class='layout'>
@@ -860,10 +877,10 @@ def _render_postgres_admin_html(
         <div class='panel-head'>Run SQL</div>
         <div class='panel-body'>
           <div class='action-row'>
-            <a class='chip' href='?query={now_query}'>SELECT NOW()</a>
-            <a class='chip' href='?query={tables_query}'>List Tables</a>
+            {_sql_button("chip", "SELECT NOW();", "SELECT NOW()")}
+            {_sql_button("chip", LIST_TABLES_SQL, "List Tables")}
           </div>
-          <form method='get'>
+          <form method='post'>
             <textarea name='query' placeholder='SELECT * FROM public.auth_user LIMIT 20;'>{safe_query}</textarea>
             <div><button class='btn' type='submit'>Run Query</button></div>
           </form>

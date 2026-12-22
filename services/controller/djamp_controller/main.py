@@ -5,13 +5,15 @@ from contextlib import asynccontextmanager
 import os
 import platform
 import re
+import secrets
 import shlex
 import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qs
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 
@@ -166,7 +168,7 @@ from .processes import (  # noqa: F401 -- some names are re-exported for compati
     _terminate_process,
 )
 from .proxy import (  # noqa: F401 -- some names are re-exported for compatibility
-    CADDY_GITHUB_LATEST,
+    CADDY_RELEASES,
     _caddy_binary,
     _caddy_result_with_standard_ports,
     _download_file,
@@ -177,6 +179,7 @@ from .proxy import (  # noqa: F401 -- some names are re-exported for compatibili
     _sync_standard_ports,
 )
 from .database import (  # noqa: F401 -- some names are re-exported for compatibility
+    LIST_TABLES_SQL,
     MANAGED_ENV_BEGIN,
     MANAGED_ENV_END,
     _display_environment_vars,
@@ -197,6 +200,7 @@ from .database import (  # noqa: F401 -- some names are re-exported for compatib
     _sync_managed_env_block,
     _validate_simple_identifier,
 )
+from .local_access import LocalRequestsOnly
 from .local_services.base import service_env
 from .local_services.catalog import MANAGER
 from .local_services.routes import open_services, router as services_router
@@ -350,13 +354,18 @@ app = FastAPI(
     lifespan=app_lifespan,
 )
 
+# The interface runs here during development.
+_DEVELOPMENT_ORIGINS = ["http://localhost:1420"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:1420"],
+    allow_origins=_DEVELOPMENT_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Added last, so that it sees a request first.
+app.add_middleware(LocalRequestsOnly, allow_origins=_DEVELOPMENT_ORIGINS)
 app.include_router(services_router)
 
 
@@ -1048,7 +1057,7 @@ async def patch_settings(payload: Dict[str, Any]) -> AppSettings:
     updated: Optional[AppSettings] = None
     # These change through /api/services. A settings screen that saves everything it
     # loaded earlier must not undo that.
-    owned_by_services = ("enabledServices", "serviceVersions")
+    owned_by_services = ("servicesOnLaunch", "serviceVersions")
     payload = {key: value for key, value in payload.items() if key not in owned_by_services}
 
     def mutator(registry: Registry) -> Registry:
@@ -1282,8 +1291,23 @@ async def test_database_connection(project_id: str) -> CommandResult:
     env = service_env(Path(tool).parent)
     return await asyncio.to_thread(_run_blocking, cmd, Path(project.path), env, timeout=10)
 
-@app.get("/api/databases/{project_id}/admin-url")
-async def get_database_admin_url(project_id: str) -> Dict[str, str]:
+
+# The database admin page runs any SQL. Its address carries a key, which a website can
+# neither guess nor ask for. Every controller makes new keys.
+_DATABASE_ADMIN_KEYS: Dict[str, str] = {}
+
+
+def _require_database_admin_key(project_id: str, key: str = "") -> None:
+    expected = _DATABASE_ADMIN_KEYS.get(project_id)
+    if expected is None or not secrets.compare_digest(key.encode(), expected.encode()):
+        raise HTTPException(
+            status_code=403,
+            detail="Open the database admin page from the project in DJAMP PRO. "
+            "Its address stops working when DJAMP PRO quits.",
+        )
+
+
+async def _database_admin_project(project_id: str) -> Project:
     registry = await read_registry()
     project = _get_project_or_404(registry, project_id)
 
@@ -1292,45 +1316,21 @@ async def get_database_admin_url(project_id: str) -> Dict[str, str]:
 
     if not _is_port_open(project.port):
         raise HTTPException(status_code=409, detail="Project is not running. Start project first to open DB Admin.")
-
-    protocol = "https" if project.httpsEnabled else "http"
-    url = f"{protocol}://{project.domain}"
-
-    proxy_active = _is_port_open(registry.settings.proxyPort if project.httpsEnabled else registry.settings.proxyHttpPort)
-    standard_active = _is_port_open(443 if project.httpsEnabled else 80)
-    if not proxy_active or not standard_active:
-        port = registry.settings.proxyPort if project.httpsEnabled else registry.settings.proxyHttpPort
-        url = f"{url}:{port}"
-
-    return {"url": f"{url}/phpMyAdmin5/"}
+    return project
 
 
-@app.get("/api/databases/{project_id}/admin", response_class=HTMLResponse)
-async def open_database_admin(project_id: str, query: str = "") -> HTMLResponse:
-    registry = await read_registry()
-    project = _get_project_or_404(registry, project_id)
-
-    if project.database.type != "postgres":
-        raise HTTPException(status_code=400, detail="Web database admin currently supports PostgreSQL projects only")
-
-    if not _is_port_open(project.port):
-        raise HTTPException(status_code=409, detail="Project is not running. Start project first to open DB Admin.")
+async def _database_admin_page(project_id: str, query: str = "") -> HTMLResponse:
+    project = await _database_admin_project(project_id)
 
     start_result = await _start_service("postgres")
     if not start_result.success:
         raise HTTPException(status_code=500, detail=start_result.error or "Failed to start managed Postgres service")
 
-    tables_sql = (
-        "SELECT table_schema || '.' || table_name AS table_name "
-        "FROM information_schema.tables "
-        "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') "
-        "ORDER BY 1"
-    )
-    tables_result = await asyncio.to_thread(_run_postgres_query_text, project, tables_sql)
+    tables_result = await asyncio.to_thread(_run_postgres_query_text, project, LIST_TABLES_SQL)
 
     query_output = ""
     query_error = ""
-    normalized_query = (query or "").strip()
+    normalized_query = query.strip()
     if normalized_query:
         run_result = await asyncio.to_thread(_run_postgres_query_text, project, normalized_query)
         if run_result.success:
@@ -1347,9 +1347,41 @@ async def open_database_admin(project_id: str, query: str = "") -> HTMLResponse:
             query=normalized_query,
             query_output=query_output,
             query_error=query_error,
-        )
+        ),
+        # The page shows whatever is in the database, at the controller's own address. It
+        # has no scripts, so a browser must not run any that end up in it.
+        headers={
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
+            "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+        },
     )
 
+
+@app.get("/api/databases/{project_id}/admin-url")
+async def get_database_admin_url(project_id: str, request: Request) -> Dict[str, str]:
+    project = await _database_admin_project(project_id)
+    key = _DATABASE_ADMIN_KEYS.setdefault(project.id, secrets.token_urlsafe(32))
+    page = request.url_for("open_database_admin", project_id=project.id)
+    return {"url": str(page.include_query_params(key=key))}
+
+
+@app.get(
+    "/api/databases/{project_id}/admin",
+    response_class=HTMLResponse,
+    dependencies=[Depends(_require_database_admin_key)],
+)
+async def open_database_admin(project_id: str) -> HTMLResponse:
+    return await _database_admin_page(project_id)
+
+
+@app.post(
+    "/api/databases/{project_id}/admin",
+    response_class=HTMLResponse,
+    dependencies=[Depends(_require_database_admin_key)],
+)
+async def run_database_admin_query(project_id: str, request: Request) -> HTMLResponse:
+    fields = parse_qs((await request.body()).decode("utf-8", errors="replace"))
+    return await _database_admin_page(project_id, fields.get("query", [""])[0])
 
 
 @app.get("/api/logs/{project_id}/{source}")
@@ -1362,7 +1394,7 @@ async def get_logs(project_id: str, source: str) -> str:
     elif source == "proxy":
         path = paths()["proxy_logs"] / "caddy.log"
     elif source == "database":
-        path = service_log_path("postgres")
+        path = service_log_path("mysql" if project.database.type == "mysql" else "postgres")
     else:
         raise HTTPException(status_code=400, detail="Unknown log source")
 

@@ -1,8 +1,7 @@
 """Starting, stopping and watching the local services.
 
 Works like the server list in MAMP PRO: every service has its own port, data
-folder and log, the ones that are switched on start and stop together, and the
-user's own databases are never touched.
+folder and log, and the user's own databases are never touched.
 
 The methods block, some of them for seconds, so call them from a worker thread.
 """
@@ -79,7 +78,6 @@ class ServiceManager:
         return {
             "services": [self.status(service_id, settings) for service_id in self._records],
             "homebrew": {"installed": brew_program() is not None, "url": HOMEBREW_URL},
-            "startOnLaunch": settings.startServicesOnLaunch,
         }
 
     def status(self, service_id: str, settings: AppSettings) -> Dict[str, Any]:
@@ -104,6 +102,7 @@ class ServiceManager:
         if shown_problem is not None and shown_problem.code in _LOOKED_UP:
             shown_problem = None
         formulas = service.missing_formulas(installations)
+        size = service.missing_size(formulas)
         install = self._homebrew.status(service.id)
         if not formulas:
             install["problem"] = None
@@ -118,28 +117,31 @@ class ServiceManager:
             state = "error" if shown_problem else "stopped"
 
         shown = active or (choice.installation if choice else None)
+        folder = folder or (choice.folder if choice else data_root() / service.id)
         return {
             "id": service.id,
             "name": service.name,
             "kind": service.kind,
             "state": state,
             "problem": shown_problem.as_dict() if shown_problem else None,
-            "enabled": service.id in settings.enabledServices,
+            "startOnLaunch": service.id in settings.servicesOnLaunch,
             "version": shown.version if shown else "",
             "versions": _versions(service, installations, shown),
             "features": service.features(shown) if shown else [],
             "port": service.port,
             "pid": process.pid if process else None,
-            "dataFolder": str(folder or (choice.folder if choice else data_root() / service.id)),
+            "dataFolder": str(folder),
+            "dataFolderExists": folder.is_dir(),
             "logPath": str(service_log_path(service.id)),
             "connection": service.connection(),
             "consoleUrl": service.console_url(shown) if shown else None,
             "install": {
                 **install,
                 "formulas": list(formulas),
-                "command": install_command(formulas),
-                "downloadMegabytes": service.size.download,
-                "diskMegabytes": service.size.disk,
+                # Empty when it only works after we wrote our recipe.
+                "command": "" if service.recipe else install_command(formulas),
+                "downloadMegabytes": size.download,
+                "diskMegabytes": size.disk,
             },
         }
 
@@ -224,10 +226,7 @@ class ServiceManager:
         self._closing.set()
         self._homebrew.cancel_all()
         for record in self._records.values():
-            with record.guard:
-                process = record.process
-            if process is not None:
-                process.send(record.service.stop_signal)
+            self._tell_to_stop(record)
 
     def finish_shutdown(self, timeout: float) -> None:
         """Wait for the servers to end. Those that need longer are left to finish: a
@@ -249,15 +248,15 @@ class ServiceManager:
             if record.transition:
                 return record.transition
             process, ready, installation = record.process, record.ready, record.installation
-            told_to_stop = record.told_to_stop
-        if process is None or installation is None:
+            folder, told_to_stop = record.folder, record.told_to_stop
+        if process is None or installation is None or folder is None:
             return ""
         if process.alive():
             if told_to_stop:
                 return "stopping"
             if ready:
                 return "running"
-            if not record.service.is_ready(installation):
+            if not record.service.is_ready(installation, folder):
                 return "starting"
             with record.guard:
                 if record.process is process:
@@ -359,17 +358,18 @@ class ServiceManager:
 
     def _wait_until_ready(self, record: _Record) -> bool:
         """False when the server ended instead."""
-        service, process, installation = record.service, record.process, record.installation
-        if process is None or installation is None:
+        service, process = record.service, record.process
+        installation, folder = record.installation, record.folder
+        if process is None or installation is None or folder is None:
             return False
         deadline = time.monotonic() + service.start_timeout
         while process.alive():
             # First, because begin_shutdown() may have run just before this server
             # existed. Nobody else would stop it then.
             if self._closing.is_set():
-                process.send(service.stop_signal)
+                self._tell_to_stop(record)
                 self._refuse_when_closing()
-            if service.is_ready(installation):
+            if service.is_ready(installation, folder):
                 with record.guard:
                     record.ready = True
                 return True
@@ -387,11 +387,23 @@ class ServiceManager:
         return False
 
     def _stop(self, record: _Record) -> bool:
-        if record.process is not None:
-            record.told_to_stop = True
-            record.process.send(record.service.stop_signal)
-            self._wait_until_ended(record)
+        self._tell_to_stop(record)
+        self._wait_until_ended(record)
         return True
+
+    def _tell_to_stop(self, record: _Record) -> None:
+        with record.guard:
+            process = record.process
+            record.told_to_stop = process is not None
+        if process is None:
+            return
+        process.send(record.service.stop_signal)
+        try:
+            # The app may be opened again before the server has ended. The next controller
+            # then knows that this end is not a crash.
+            self._write_note(record)
+        except OSError:
+            pass
 
     def _wait_until_ended(self, record: _Record) -> None:
         service, process = record.service, record.process
@@ -416,9 +428,11 @@ class ServiceManager:
         process: Optional[ServerProcess] = None
         folder = data_root() / service.id
         installation: Optional[Installation] = None
+        told_to_stop = False
         if note is not None:
             if start_time(note["pid"]) == note["started"]:
                 process = ServerProcess(note["pid"], note["started"])
+                told_to_stop = note["stopping"]
                 folder = Path(note["folder"])
                 installation = Installation(
                     Path(note["programs"]), note["version"], service.series(note["version"])
@@ -439,6 +453,7 @@ class ServiceManager:
         with record.guard:
             record.process = process
             record.ready = False
+            record.told_to_stop = told_to_stop
             record.installation = installation
             record.folder = folder
             record.log_start = _size(service_log_path(service.id))
@@ -499,6 +514,7 @@ class ServiceManager:
             "folder": str(record.folder),
             "programs": str(installation.bin_dir),
             "version": installation.version,
+            "stopping": record.told_to_stop,
         }
         target = self._note_path(record.service)
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -572,6 +588,7 @@ def _read_json(path: Path) -> Optional[Dict[str, Any]]:
             "folder": str(note["folder"]),
             "programs": str(note["programs"]),
             "version": str(note["version"]),
+            "stopping": note.get("stopping") is True,
         }
     except (OSError, ValueError, KeyError, TypeError):
         return None

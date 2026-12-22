@@ -1,20 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824" fill="none">
   <defs>
-    <clipPath id="iconMask" clipPathUnits="userSpaceOnUse">
-      <rect x="96" y="96" width="832" height="832" rx="183.04" />
-    </clipPath>
+    <linearGradient id="body" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse"><stop stop-color="#5B97FF"/><stop offset=".55" stop-color="#2B66EA"/><stop offset="1" stop-color="#1B45C4"/></linearGradient>
+    <linearGradient id="rim" x1="512" y1="100" x2="512" y2="400" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" stop-opacity=".4"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="bowl" x1="512" y1="270" x2="512" y2="754" gradientUnits="userSpaceOnUse"><stop stop-color="#fff"/><stop offset="1" stop-color="#E3ECFF"/></linearGradient>
+    <linearGradient id="bolt" x1="400" y1="250" x2="400" y2="774" gradientUnits="userSpaceOnUse"><stop stop-color="#FFE17A"/><stop offset="1" stop-color="#FFC31F"/></linearGradient>
+    <filter id="shadow" x="0" y="0" width="1024" height="1024" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#0A2168" flood-opacity=".3"/></filter>
   </defs>
-
-  <g clip-path="url(#iconMask)">
-    <rect x="96" y="96" width="832" height="832" fill="#2D66EA" />
-    <rect x="96" y="512" width="832" height="416" fill="#244BCB" fill-opacity="0.38" />
-    <rect x="101" y="101" width="822" height="822" rx="178.04" fill="none" stroke="#0A1F63" stroke-width="6" />
-    <rect x="136" y="136" width="752" height="356" rx="168" fill="#FFFFFF" fill-opacity="0.16" />
-
-    <path d="M335 284H467C558.68 284 633 358.32 633 450V574C633 665.68 558.68 740 467 740H335V284ZM439 388C402.549 388 373 417.549 373 454V570C373 606.451 402.549 636 439 636H467C503.451 636 533 606.451 533 570V454C533 417.549 503.451 388 467 388H439Z" fill="#123AA7" fill-opacity="0.22" transform="translate(0 8)" />
-    <path d="M693 284H795V610C795 701.68 720.68 776 629 776C567.144 776 517 725.856 517 664C517 602.144 567.144 552 629 552H657V654C657 669.464 644.464 682 629 682C613.536 682 601 669.464 601 654C601 638.536 613.536 626 629 626H693V284Z" fill="#123AA7" fill-opacity="0.22" transform="translate(0 8)" />
-
-    <path d="M335 284H467C558.68 284 633 358.32 633 450V574C633 665.68 558.68 740 467 740H335V284ZM439 388C402.549 388 373 417.549 373 454V570C373 606.451 402.549 636 439 636H467C503.451 636 533 606.451 533 570V454C533 417.549 503.451 388 467 388H439Z" fill="#F3F7FF" />
-    <path d="M693 284H795V610C795 701.68 720.68 776 629 776C567.144 776 517 725.856 517 664C517 602.144 567.144 552 629 552H657V654C657 669.464 644.464 682 629 682C613.536 682 601 669.464 601 654C601 638.536 613.536 626 629 626H693V284Z" fill="#F3F7FF" />
-  </g>
+  <path d="M383.41 100.00L640.59 100.00C722.19 100.00 763.00 100.00 806.92 113.89C854.88 131.34 892.66 169.12 910.11 217.08C924.00 261.00 924.00 301.81 924.00 383.41L924.00 640.59C924.00 722.19 924.00 763.00 910.11 806.92C892.66 854.88 854.88 892.66 806.92 910.11C763.00 924.00 722.19 924.00 640.59 924.00L383.41 924.00C301.81 924.00 261.00 924.00 217.08 910.11C169.12 892.66 131.34 854.88 113.89 806.92C100.00 763.00 100.00 722.19 100.00 640.59L100.00 383.41C100.00 301.81 100.00 261.00 113.89 217.08C131.34 169.12 169.12 131.34 217.08 113.89C261.00 100.00 301.81 100.00 383.41 100.00Z" fill="url(#body)"/>
+  <path d="M382.22 104.00L641.78 104.00C721.89 104.00 761.95 104.00 805.07 117.63C852.15 134.77 889.23 171.85 906.37 218.93C920.00 262.05 920.00 302.11 920.00 382.22L920.00 641.78C920.00 721.89 920.00 761.95 906.37 805.07C889.23 852.15 852.15 889.23 805.07 906.37C761.95 920.00 721.89 920.00 641.78 920.00L382.22 920.00C302.11 920.00 262.05 920.00 218.93 906.37C171.85 889.23 134.77 852.15 117.63 805.07C104.00 761.95 104.00 721.89 104.00 641.78L104.00 382.22C104.00 302.11 104.00 262.05 117.63 218.93C134.77 171.85 171.85 134.77 218.93 117.63C262.05 104.00 302.11 104.00 382.22 104.00Z" stroke="url(#rim)" stroke-width="8"/>
+  <g filter="url(#shadow)"><g transform="translate(-25.6 -25.6) scale(1.05)"><path d="M482.8 286H538A226 226 0 0 1 538 738H425.8L475.8 650H538A138 138 0 0 0 538 374H470.9Z" fill="url(#bowl)" stroke="url(#bowl)" stroke-width="20" stroke-linejoin="round"/><path d="M432 262L276 552H388L350 762L516 470H404Z" fill="url(#bolt)" stroke="url(#bolt)" stroke-width="24" stroke-linejoin="round"/></g></g>
 </svg>

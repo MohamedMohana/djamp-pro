@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { ToastContext, type ToastApi, type ToastVariant } from '../toast';
 import { cn } from '../utils';
+import IconButton from './ui/IconButton';
 
 interface ToastItem {
   id: number;
@@ -27,10 +28,10 @@ const ICONS: Record<ToastVariant, typeof CheckCircle2> = {
 };
 
 const ICON_CLASSES: Record<ToastVariant, string> = {
-  success: 'text-emerald-400',
-  error: 'text-red-400',
-  warning: 'text-amber-400',
-  info: 'text-sky-400',
+  success: 'text-[var(--ok-text)]',
+  error: 'text-[var(--bad-text)]',
+  warning: 'text-[var(--warn-text)]',
+  info: 'text-[var(--accent-text)]',
 };
 
 const MAX_VISIBLE = 4;
@@ -45,24 +46,19 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: () => vo
       role={toast.variant === 'error' ? 'alert' : 'status'}
       className={cn('toast-card', toast.leaving && 'toast-leave')}
     >
-      <Icon size={19} className={cn('mt-0.5 shrink-0', ICON_CLASSES[toast.variant])} />
+      <Icon size={18} aria-hidden className={cn('mt-px shrink-0', ICON_CLASSES[toast.variant])} />
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-semibold leading-snug text-[var(--text-1)]">
-          {toast.title}
-        </div>
+        <div className="font-medium leading-snug text-[var(--text-1)]">{toast.title}</div>
         {toast.description && (
-          <div className="mt-1 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-[var(--text-2)]">
+          <div
+            dir="auto"
+            className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap text-[12px] text-[var(--text-2)] [overflow-wrap:anywhere]"
+          >
             {toast.description}
           </div>
         )}
       </div>
-      <button
-        onClick={onDismiss}
-        aria-label={t.common.dismiss}
-        className="shrink-0 rounded-md p-1 text-[var(--mamp-text-dim)] transition hover:bg-[var(--fill-2)] hover:text-[var(--text-1)]"
-      >
-        <X size={15} />
-      </button>
+      <IconButton icon={X} label={t.common.dismiss} onClick={onDismiss} size={14} className="-m-1" />
     </div>
   );
 }

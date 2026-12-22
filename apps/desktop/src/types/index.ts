@@ -31,6 +31,20 @@ export interface Project {
 
 export type ProjectStatus = 'stopped' | 'starting' | 'running' | 'stopping' | 'error';
 
+/** What a project's uv environment holds, as the answer to a start reports it. */
+export interface ProjectEnvironment {
+  /** Whether this start built the environment or changed it. */
+  created: boolean;
+  python: string;
+  /** A file of the project, an environment it ran in before, or "code". */
+  source: string;
+  packages: number;
+  /** Packages the project needs but does not declare. */
+  added: string[];
+  /** Modules that were not installed, because no known package provides them. */
+  notRecognized: string[];
+}
+
 export interface DatabaseConfig {
   type: 'postgres' | 'mysql' | 'none';
   port: number;
@@ -42,6 +56,91 @@ export interface DatabaseConfig {
 export interface CacheConfig {
   type: 'redis' | 'none';
   port: number;
+}
+
+export type LocalServiceState =
+  | 'not_installed'
+  | 'installing'
+  | 'stopped'
+  | 'starting'
+  | 'running'
+  | 'stopping'
+  | 'error';
+
+/** Something the user has to know. The window puts it into words by its `code`. */
+export interface LocalServiceProblem {
+  code: string;
+  /** The same in English, for codes this window does not know. */
+  message: string;
+  params: Record<string, unknown>;
+}
+
+export interface LocalServiceFeature {
+  id: string;
+  name: string;
+  available: boolean;
+  version: string;
+}
+
+export interface LocalServiceVersion {
+  /** The version line, such as "18" for every PostgreSQL 18.x. */
+  series: string;
+  /** Empty for a version that is no longer installed but left data behind. */
+  version: string;
+  installed: boolean;
+  hasData: boolean;
+  selected: boolean;
+  features: LocalServiceFeature[];
+}
+
+export interface LocalServiceInstall {
+  running: boolean;
+  /** How far a running install is, otherwise empty. */
+  step: '' | 'waiting' | 'preparing' | 'downloading' | 'installing' | 'cancelling';
+  downloadedMegabytes: number;
+  problem: LocalServiceProblem | null;
+  /** What is missing, by its Homebrew names. */
+  formulas: string[];
+  /** The command that does the same in Terminal, if there is one. */
+  command: string;
+  downloadMegabytes: number;
+  diskMegabytes: number;
+}
+
+/** A database, or a similar server, that DJAMP PRO runs for all projects. */
+export interface LocalService {
+  id: string;
+  name: string;
+  kind: 'database' | 'cache' | 'vector' | 'search';
+  state: LocalServiceState;
+  problem: LocalServiceProblem | null;
+  startOnLaunch: boolean;
+  /** The version that runs or starts next. Empty while none is installed. */
+  version: string;
+  versions: LocalServiceVersion[];
+  features: LocalServiceFeature[];
+  port: number;
+  pid: number | null;
+  dataFolder: string;
+  dataFolderExists: boolean;
+  logPath: string;
+  connection: {
+    host: string;
+    port: number;
+    user: string;
+    password: string;
+    database: string;
+    url: string;
+    python: string;
+  };
+  /** The web page to look at its data, if it has one. */
+  consoleUrl: string | null;
+  install: LocalServiceInstall;
+}
+
+export interface LocalServicesOverview {
+  services: LocalService[];
+  homebrew: { installed: boolean; url: string };
 }
 
 export interface AppSettings {
