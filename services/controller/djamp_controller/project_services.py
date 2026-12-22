@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import re
 from pathlib import Path
-from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 from urllib.parse import quote, unquote
 
 from .database import (
@@ -45,7 +45,7 @@ _URL = re.compile(
     r"(?P<scheme>[\w.+-]+)://"
     # People forget to encode the special characters of a password.
     r"(?:(?P<user>[^:/]*)(?::(?P<password>[^?]*))?@)?"
-    r"(?:\[(?P<ipv6>[^]]*)\]|(?P<host>[^:/?#]*))(?::(?P<port>\d*))?"
+    r"(?P<where>\[(?P<ipv6>[^]]*)\]|(?P<host>[^:/?#]*))(?::(?P<port>\d*))?"
     r"(?:/(?P<name>[^?#]*))?(?P<rest>.*)"
 )
 
@@ -70,6 +70,10 @@ class Address(NamedTuple):
     def is_elsewhere(self, port: str) -> bool:
         """Whether it cannot be the server on this port of this Mac."""
         return self.host.lower() not in _THIS_MAC or self.port not in ("", port)
+
+    def is_here(self, port: str) -> bool:
+        """Whether it names the server on this port of this Mac."""
+        return self.port == port and not self.is_elsewhere(port)
 
 
 class Server(NamedTuple):
@@ -125,8 +129,7 @@ def mysql_server(project: Project) -> Optional[Server]:
     if server is None or (database.type == "none" and not server.managed):
         return None
 
-    # The `.env` can give the address in one place and the login in another.
-    known = [server.address, *addresses]
+    known = _that_fit(server, addresses)
     name = next((address.name for address in known if address.name), "")
     account = next((address for address in known if address.user), None) or next(
         (address for address in known if address.password), Address()
@@ -138,9 +141,7 @@ def mysql_server(project: Project) -> Optional[Server]:
     if user == "root" and not server.named:
         # That is the password of another MySQL. In DJAMP PRO's, root has none.
         password = ""
-    return server._replace(
-        address=server.address._replace(name=name, user=user, password=password)
-    )
+    return server._replace(address=server.address._replace(name=name, user=user, password=password))
 
 
 def redis_server(project: Project) -> Optional[Server]:
@@ -148,7 +149,7 @@ def redis_server(project: Project) -> Optional[Server]:
     server = _choose(_REDIS, addresses, wanted=project.cache.type == "redis")
     if server is None or not server.managed:
         return server
-    number = next((address.name for address in (server.address, *addresses) if address.name), "0")
+    number = next((address.name for address in _that_fit(server, addresses) if address.name), "0")
     # DJAMP PRO's has no login.
     return server._replace(address=server.address._replace(name=number, user="", password=""))
 
@@ -190,11 +191,15 @@ def _user_env(project: Project) -> Dict[str, str]:
 
 def _addresses(kind: _Kind, env: Dict[str, str]) -> List[Address]:
     found = [address for value in env.values() if (address := _from_url(kind, value))]
+    return found + [address for _, _, address in _groups(kind, env) if any(address)]
+
+
+def _groups(kind: _Kind, env: Dict[str, str]) -> Iterator[Tuple[str, Dict[str, str], Address]]:
+    """The variables that belong together, such as DB_HOST and DB_PORT: their prefix, their
+    names by the part that they hold, and the address that they give."""
     for prefix in kind.prefixes:
-        parts = {part: env[name] for part, name in _names_used(prefix, env).items()}
-        if any(parts.values()):
-            found.append(Address(**parts))
-    return found
+        names = _names_used(prefix, env)
+        yield prefix, names, Address(**{part: env[name] for part, name in names.items()})
 
 
 def _from_url(kind: _Kind, value: str) -> Optional[Address]:
@@ -231,7 +236,7 @@ def _written_names(env: Dict[str, str]) -> Dict[str, str]:
 
 def _choose(kind: _Kind, addresses: Sequence[Address], wanted: bool) -> Optional[Server]:
     port = str(MANAGER.port(kind.service))
-    ours = next((a for a in addresses if a.port == port and not a.is_elsewhere(port)), None)
+    ours = next((a for a in addresses if a.is_here(port)), None)
     other = next((a for a in addresses if a.is_elsewhere(port)), None)
     if ours is None and other is not None:
         complete = other._replace(
@@ -240,11 +245,19 @@ def _choose(kind: _Kind, addresses: Sequence[Address], wanted: bool) -> Optional
         return Server(complete, managed=False, named=True)
     if ours is None and not wanted:
         return None
-    # Never `localhost`: MySQL's own library then ignores the port and connects to the
-    # usual server of the Mac, which is the user's own.
     return Server(
         (ours or Address())._replace(host=HOST, port=port), managed=True, named=ours is not None
     )
+
+
+def _that_fit(server: Server, addresses: Sequence[Address]) -> List[Address]:
+    """Where the name and login for a server can come from. A `.env` can have them in another
+    place than the address."""
+    if server.managed:
+        # Those of the user's other servers are no use here.
+        port = server.address.port
+        addresses = [address for address in addresses if not address.is_elsewhere(port)]
+    return [server.address, *addresses]
 
 
 def _short_name(project: Project) -> str:
@@ -263,9 +276,11 @@ def service_environment(project: Project) -> Dict[str, str]:
     """The variables that lead a project to the servers that DJAMP PRO chose for it."""
     env = _user_env(project)
     values: Dict[str, str] = {}
-    mysql = mysql_server(project) if project.database.type == "mysql" else None
+    mysql = mysql_server(project)
     if mysql and mysql.managed:
-        values.update(_variables(_MYSQL, mysql.address, env))
+        values.update(_without_localhost(_MYSQL, mysql.address.port, env))
+        if project.database.type == "mysql":
+            values.update(_variables(_MYSQL, mysql.address, env))
     redis = redis_server(project) if project.cache.type == "redis" else None
     if redis and redis.managed:
         values.update(_variables(_REDIS, redis.address, env))
@@ -282,15 +297,36 @@ def env_additions(project: Project) -> Dict[str, str]:
     }
 
 
+def _without_localhost(kind: _Kind, port: str, env: Dict[str, str]) -> Dict[str, str]:
+    """The variables that name DJAMP PRO's MySQL, with 127.0.0.1 as its host.
+
+    With `localhost` MySQL's own library ignores the port and connects to the usual server
+    of the Mac, which is the user's own.
+    """
+    values: Dict[str, str] = {}
+    for name, value in env.items():
+        written = _from_url(kind, value)
+        if written and written.is_here(port) and written.host != HOST:
+            start, end = _URL.fullmatch(value).span("where")
+            values[name] = f"{value[:start]}{HOST}{value[end:]}"
+    for prefix, names, written in _groups(kind, env):
+        if written.is_here(port) and written.host != HOST:
+            values[names.get("host", f"{prefix}_HOST")] = HOST
+    return values
+
+
 def _variables(kind: _Kind, address: Address, env: Dict[str, str]) -> Dict[str, str]:
     """The address under DJAMP PRO's names, and under those that the project reads."""
-    names = [(part, f"{kind.prefixes[0]}_{_PARTS[part][0]}") for part in kind.told]
-    for prefix in kind.prefixes:
-        used = _names_used(prefix, env)
-        if used:
-            names += {"host": f"{prefix}_HOST", "port": f"{prefix}_PORT", **used}.items()
     parts = address._asdict()
-    values = {name: parts[part] for part, name in names}
+    values: Dict[str, str] = {}
+    for prefix, used, written in _groups(kind, env):
+        if written.is_elsewhere(address.port):
+            continue  # Those are for something else.
+        if prefix == kind.prefixes[0]:
+            values.update({f"{prefix}_{_PARTS[part][0]}": parts[part] for part in kind.told})
+        if used:
+            names = {"host": f"{prefix}_HOST", "port": f"{prefix}_PORT", **used}
+            values.update({name: parts[part] for part, name in names.items()})
 
     url_name = _written_names(env).get(kind.url_name, kind.url_name)
     written = _from_url(kind, env.get(url_name, "")) or Address()
@@ -365,8 +401,9 @@ async def start_services(project: Project) -> CommandResult:
         # A project that does not start keeps its `.env` as it was. A failure to write it
         # is no reason to stop: the project gets the same values when DJAMP PRO runs it.
         _, block = _read_dotenv(project)
-        if project.database.type == "mysql":
+        if mysql or not block.get("DATABASE_URL", "").startswith("postgres"):
             block = {}
+        # Otherwise the project had a PostgreSQL before, and still has the lines for it.
         kept = {name: value for name, value in block.items() if not name.startswith("REDIS_")}
         _sync_managed_env_block(project, {**kept, **env_additions(project)})
     return CommandResult(success=True)

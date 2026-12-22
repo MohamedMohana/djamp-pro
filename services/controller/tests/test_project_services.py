@@ -110,7 +110,7 @@ def test_a_project_keeps_the_mysql_that_its_env_names(project, lines, address) -
     ("database_type", "lines", "address"),
     [
         ("none", ["DB_HOST=127.0.0.1", "DB_PORT=33069"], "127.0.0.1:33069"),
-        ("none", ["DATABASE_URL=mysql://shop@localhost:33069/shop"], "127.0.0.1:33069"),
+        ("none", ["DATABASE_URL=mysql://shop@127.0.0.1:33069/shop"], "127.0.0.1:33069"),
         # These may well name a PostgreSQL.
         ("none", ["DB_HOST=localhost", "DB_PORT=5432"], None),
         ("none", ["DB_HOST=localhost"], None),
@@ -222,6 +222,45 @@ def test_the_driver_and_the_options_of_a_url_stay(project, name) -> None:
     assert len([key for key in told if key.upper() == "DATABASE_URL"]) == 1
 
 
+@pytest.mark.parametrize("database_type", ["mysql", "none"])
+@pytest.mark.parametrize(
+    ("line", "name", "value"),
+    [
+        (
+            "SQLALCHEMY_DATABASE_URI=mysql+pymysql://ali:p%40ss@localhost:33069/shop?charset=utf8mb4",
+            "SQLALCHEMY_DATABASE_URI",
+            "mysql+pymysql://ali:p%40ss@127.0.0.1:33069/shop?charset=utf8mb4",
+        ),
+        ("SHOP_DB=mysql://ali@[::1]:33069/shop", "SHOP_DB", "mysql://ali@127.0.0.1:33069/shop"),
+        ("DB_HOST=localhost\nDB_PORT=33069", "DB_HOST", "127.0.0.1"),
+        ("MYSQL_PORT=33069", "MYSQL_HOST", "127.0.0.1"),
+    ],
+)
+def test_no_variable_calls_the_mysql_of_djamp_pro_localhost(project, database_type, line, name, value) -> None:
+    # MySQL's own library would ignore the port and connect to the user's own server.
+    project.database.type = database_type
+    write_env(project, line)
+    told = service_environment(project)
+    assert told[name] == value
+    assert database_type == "mysql" or len(told) == 1
+
+
+def test_what_belongs_to_another_server_stays_out_of_it(project) -> None:
+    project.cache.type = "redis"
+    write_env(project, "DB_PORT=33069", "MYSQL_HOST=old.example.com", "MYSQL_USER=old", "MYSQL_PASSWORD=old",
+              "OLD_SHOP=mysql://old:old@old.example.com/old", "REDIS_HOST=old.example.com", "REDIS_DB=5",
+              "CACHE_URL=redis://127.0.0.1:6389/1")  # fmt: skip
+    assert service_environment(project) == {
+        "DB_HOST": "127.0.0.1",
+        "DB_PORT": "33069",
+        "DB_NAME": "myshop_db",
+        "DB_USER": "myshop_user",
+        "DB_PASSWORD": "",
+        "DATABASE_URL": "mysql://myshop_user@127.0.0.1:33069/myshop_db",
+        "REDIS_URL": "redis://127.0.0.1:6389/1",
+    }
+
+
 def test_the_password_of_another_root_is_not_used(project) -> None:
     write_env(project, "DB_USER=root", "DB_PASSWORD=root", "DB_NAME=shop")
     assert service_environment(project)["DB_PASSWORD"] == ""
@@ -325,6 +364,30 @@ def test_the_env_gets_only_what_it_lacks(project, homebrew, manager) -> None:
     write_env(project, *own_lines, *dotenv(project).read_text().splitlines()[len(own_lines) :])
     assert start(project).success
     assert dotenv(project).read_text().splitlines() == own_lines
+
+
+def test_a_project_without_a_database_can_name_djamp_pros_mysql(project, homebrew, manager) -> None:
+    programs = homebrew.add("mysql@8.4", "mysql", "8.4.13")
+    project.database.type = "none"
+    own_lines = ["DB_HOST=localhost", f"DB_PORT={manager.port('mysql')}", "DB_NAME=shop", "DB_USER=ali"]
+    write_env(project, *own_lines)
+    assert start(project).success
+    assert "CREATE DATABASE IF NOT EXISTS `shop`;" in read_calls(programs / "mysql-calls")[1]["stdin"]
+    lines = dotenv(project).read_text().splitlines()
+    assert lines == [*own_lines, "", database.MANAGED_ENV_BEGIN, "DB_HOST=127.0.0.1", database.MANAGED_ENV_END]
+
+    # That line would lead it back from another server.
+    own_lines[:2] = ["DB_HOST=db.example.com", "DB_PORT=3306"]
+    write_env(project, *own_lines, *lines[len(own_lines) :])
+    assert start(project).success
+    assert dotenv(project).read_text().splitlines() == own_lines
+
+    # What it has from the time with a PostgreSQL is as before.
+    block = ["", database.MANAGED_ENV_BEGIN, "DB_HOST=127.0.0.1", "DB_PORT=54329",
+             "DATABASE_URL=postgres://ali:@127.0.0.1:54329/shop", database.MANAGED_ENV_END]  # fmt: skip
+    write_env(project, "SECRET_KEY=abc", *block)
+    assert start(project).success
+    assert dotenv(project).read_text().splitlines() == ["SECRET_KEY=abc", *block]
 
 
 def test_a_changed_password_works_and_the_earlier_one_too(project, homebrew, manager) -> None:
