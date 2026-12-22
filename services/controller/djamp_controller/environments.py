@@ -262,7 +262,9 @@ class EnvironmentBuilder:
         self.log("Nothing declares what this project needs, so its code decides")
         lines = self._requirements_for(code.modules)
         accepted = None
-        if "django" in code.modules and code.django_version:
+        # After an unfinished build it may be there, perhaps in a version that somebody picked.
+        has_django = self.python.exists() and self._has("django")
+        if "django" in code.modules and code.django_version and not has_django:
             # A project keeps working within the major version that wrote its files.
             series = ".".join(code.django_version.split(".")[:2])
             accepted = SpecifierSet(f">={series},<{int(series.split('.')[0]) + 1}")

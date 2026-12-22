@@ -33,6 +33,8 @@ DJAMP PRO installs on its own only packages that are on its [list of known packa
 
 DJAMP PRO installs what `uv.lock` says, and only `uv` writes that file. Add packages with `uv add` in its folder, for example `uv add pillow`. That updates `pyproject.toml` and `uv.lock`. If you edit `pyproject.toml` yourself, run `uv lock` there afterwards; until then, **Start** does not know about the change.
 
+If `uv.lock` is in a subfolder such as `backend/`, `uv add` also creates a `.venv` there. DJAMP PRO does not use that one.
+
 ## Which Python
 
 In this order:

@@ -471,6 +471,21 @@ def test_what_the_user_changes_after_a_failed_start_stays(build, uv: FakeUv, con
     assert uv.requested == requested, "everything is there, so nothing is installed"
 
 
+def test_a_django_picked_by_hand_stays_while_another_package_is_missing(build, uv: FakeUv) -> None:
+    (build.root / "settings.py").write_text('"""startproject\' using Django 3.2.5."""\nimport django, MySQLdb\n')
+    uv.broken = {"mysqlclient"}
+    with pytest.raises(EnvironmentFailure, match="could not install mysqlclient"):
+        build(needs=["django", "MySQLdb"])
+    site = read_installed_packages(build.root / ".venv").site
+    shutil.rmtree(next(site.glob("django-*.dist-info")))
+    _add_package(site, "django", "4.2.16")
+    uv.broken = set()
+    uv.requested.clear()
+    build(needs=["django", "MySQLdb"])
+    wanted = [Requirement(line).specifier for line in uv.requested if line.startswith("django")]
+    assert all("4.2.16" in versions for versions in wanted)
+
+
 def test_the_driver_the_project_already_has_is_kept(build, uv: FakeUv, conda: Path) -> None:
     site = read_installed_packages(conda).site
     _add_package(site, "psycopg", "3.1.8")
