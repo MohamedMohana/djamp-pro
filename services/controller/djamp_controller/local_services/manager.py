@@ -226,10 +226,7 @@ class ServiceManager:
         self._closing.set()
         self._homebrew.cancel_all()
         for record in self._records.values():
-            with record.guard:
-                process = record.process
-            if process is not None:
-                process.send(record.service.stop_signal)
+            self._tell_to_stop(record)
 
     def finish_shutdown(self, timeout: float) -> None:
         """Wait for the servers to end. Those that need longer are left to finish: a
@@ -369,7 +366,7 @@ class ServiceManager:
             # First, because begin_shutdown() may have run just before this server
             # existed. Nobody else would stop it then.
             if self._closing.is_set():
-                process.send(service.stop_signal)
+                self._tell_to_stop(record)
                 self._refuse_when_closing()
             if service.is_ready(installation):
                 with record.guard:
@@ -389,11 +386,23 @@ class ServiceManager:
         return False
 
     def _stop(self, record: _Record) -> bool:
-        if record.process is not None:
-            record.told_to_stop = True
-            record.process.send(record.service.stop_signal)
-            self._wait_until_ended(record)
+        self._tell_to_stop(record)
+        self._wait_until_ended(record)
         return True
+
+    def _tell_to_stop(self, record: _Record) -> None:
+        with record.guard:
+            process = record.process
+            record.told_to_stop = process is not None
+        if process is None:
+            return
+        process.send(record.service.stop_signal)
+        try:
+            # The app may be opened again before the server has ended. The next controller
+            # then knows that this end is not a crash.
+            self._write_note(record)
+        except OSError:
+            pass
 
     def _wait_until_ended(self, record: _Record) -> None:
         service, process = record.service, record.process
@@ -418,9 +427,11 @@ class ServiceManager:
         process: Optional[ServerProcess] = None
         folder = data_root() / service.id
         installation: Optional[Installation] = None
+        told_to_stop = False
         if note is not None:
             if start_time(note["pid"]) == note["started"]:
                 process = ServerProcess(note["pid"], note["started"])
+                told_to_stop = note["stopping"]
                 folder = Path(note["folder"])
                 installation = Installation(
                     Path(note["programs"]), note["version"], service.series(note["version"])
@@ -441,6 +452,7 @@ class ServiceManager:
         with record.guard:
             record.process = process
             record.ready = False
+            record.told_to_stop = told_to_stop
             record.installation = installation
             record.folder = folder
             record.log_start = _size(service_log_path(service.id))
@@ -501,6 +513,7 @@ class ServiceManager:
             "folder": str(record.folder),
             "programs": str(installation.bin_dir),
             "version": installation.version,
+            "stopping": record.told_to_stop,
         }
         target = self._note_path(record.service)
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -574,6 +587,7 @@ def _read_json(path: Path) -> Optional[Dict[str, Any]]:
             "folder": str(note["folder"]),
             "programs": str(note["programs"]),
             "version": str(note["version"]),
+            "stopping": note.get("stopping") is True,
         }
     except (OSError, ValueError, KeyError, TypeError):
         return None

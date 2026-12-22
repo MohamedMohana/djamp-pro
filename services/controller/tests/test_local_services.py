@@ -674,6 +674,65 @@ def test_the_next_controller_takes_over_running_servers(homebrew, new_manager) -
     assert not is_listening(service.port)
 
 
+def test_a_server_that_was_taken_over_and_then_crashes_is_noticed(homebrew, new_manager) -> None:
+    homebrew.add("redis", "redis", "8.12.2")
+    service = redis()
+    new_manager(service).start("redis")
+    second = new_manager(service)
+    second.open()
+    status = second.status("redis", SETTINGS)
+    assert status["state"] == "running"
+    os.kill(status["pid"], 9)
+    wait_until(lambda: second.status("redis", SETTINGS)["state"] != "running")
+    assert second.status("redis", SETTINGS)["problem"]["code"] == "stopped_unexpectedly"
+
+
+@pytest.mark.parametrize("stopped_by", ["quitting", "the user"])
+def test_reopening_while_a_server_still_closes_is_no_crash(homebrew, new_manager, stopped_by) -> None:
+    folder = homebrew.add("redis", "redis", "8.12.2")
+    service = redis()
+    service.stop_timeout = 0.1
+    first = new_manager(service)
+    first.start("redis")
+    (folder / "hold-stop").touch()
+    if stopped_by == "quitting":
+        first.begin_shutdown()
+    else:
+        assert problem_of(lambda: first.stop("redis")).code == "stop_timeout"
+
+    second = new_manager(service)
+    second.open()
+    assert second.status("redis", SETTINGS)["state"] == "stopping"
+    homebrew.release()
+    wait_until(lambda: second.status("redis", SETTINGS)["state"] != "stopping")
+    status = second.status("redis", SETTINGS)
+    assert (status["state"], status["problem"]) == ("stopped", None)
+
+
+def test_a_start_after_reopening_waits_for_the_server_that_still_closes(homebrew, new_manager) -> None:
+    folder = homebrew.add("redis", "redis", "8.12.2")
+    service = redis()
+    first = new_manager(service)
+    first.start("redis")
+    old_pid = first.status("redis", SETTINGS)["pid"]
+    (folder / "hold-stop").touch()
+    first.begin_shutdown()
+
+    second = new_manager(service)
+    second.open()
+    results = []
+    starting = threading.Thread(target=lambda: results.append(second.start("redis")))
+    starting.start()
+    wait_until(lambda: second.status("redis", SETTINGS)["state"] == "starting")
+    os.kill(old_pid, 0)  # Raises when the process is gone.
+    assert second.status("redis", SETTINGS)["pid"] == old_pid
+    homebrew.release()
+    starting.join(10)
+    status = second.status("redis", SETTINGS)
+    assert (results, status["state"], status["problem"]) == ([True], "running", None)
+    assert status["pid"] != old_pid
+
+
 def test_a_reused_process_id_is_not_taken_for_a_server(homebrew, new_manager) -> None:
     homebrew.add("redis", "redis", "8.12.2")
     service = redis()
