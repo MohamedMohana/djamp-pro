@@ -2,6 +2,7 @@
 Uses stand-ins for Homebrew and the databases, see fake_services.py."""
 
 import asyncio
+import os
 import stat
 import sys
 from pathlib import Path
@@ -364,6 +365,13 @@ def test_the_env_gets_only_what_it_lacks(project, homebrew, manager) -> None:
     write_env(project, *own_lines, *dotenv(project).read_text().splitlines()[len(own_lines) :])
     assert start(project).success
     assert dotenv(project).read_text().splitlines() == own_lines
+
+
+def test_a_pipe_in_the_place_of_the_env_stays_one(project) -> None:
+    # That is how 1Password passes secrets on without writing them to the disk.
+    os.mkfifo(dotenv(project))
+    assert not database._sync_managed_env_block(project, {"DB_HOST": "127.0.0.1"}).success
+    assert dotenv(project).is_fifo()
 
 
 def test_a_project_without_a_database_can_name_djamp_pros_mysql(project, homebrew, manager) -> None:

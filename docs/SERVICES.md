@@ -98,6 +98,8 @@ The variables are also added to the `.env`, in a marked block at its end, so tha
 
 If your own lines call DJAMP PRO's MySQL `localhost`, the block repeats them with `127.0.0.1`. For `localhost`, MySQL's own library ignores the port and connects to the usual MySQL of your Mac instead. Lines that name another server stay as they are.
 
+A `.env` that is not an ordinary file, such as the one that 1Password provides, stays as it is. The project gets the variables all the same when DJAMP PRO starts it.
+
 When the project stops, its databases keep running, because other projects may use them.
 
 ### Your own MySQL or Redis

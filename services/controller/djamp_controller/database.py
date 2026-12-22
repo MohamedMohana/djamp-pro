@@ -185,6 +185,10 @@ def _sync_managed_env_block(project: Project, values: Dict[str, str]) -> Command
     The block goes away when there is nothing to say.
     """
     env_path = _dotenv_path(project)
+    if env_path.exists() and not env_path.is_file():
+        # 1Password puts a pipe here, so that the secrets are never on the disk. The project
+        # gets the same values when DJAMP PRO runs it.
+        return CommandResult(success=False, error=f"{env_path.name} is not an ordinary file")
     try:
         # Bytes that are not UTF-8 are written back as they were.
         current = env_path.read_text(encoding="utf-8", errors="surrogateescape") if env_path.exists() else ""
