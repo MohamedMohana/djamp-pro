@@ -567,6 +567,18 @@ def _at_least(name: str, version: str) -> str:
     return f"{package}>={version}"
 
 
+def _package_list(source: str) -> str:
+    """The file in which the project lists its packages, or requirements.txt when it has none.
+
+    Missing packages belong in no other file: the first list that is found counts, so
+    a new requirements.txt would take the place of a list that is elsewhere.
+    """
+    if source in ("", "code") or source.startswith("conda environment ") or source.endswith(" folder"):
+        return "requirements.txt"
+    # uv writes its lock file itself, from the pyproject.toml beside it.
+    return re.sub(r"uv\.lock$", "pyproject.toml", source)
+
+
 def describe(environment: ProjectEnvironment) -> str:
     """One or two sentences for the user about the environment."""
     origin = environment.source
@@ -576,10 +588,9 @@ def describe(environment: ProjectEnvironment) -> str:
         origin = f"the {origin}"
     text = f"Environment ready: Python {environment.python} with {environment.packages} packages, based on {origin}."
     if environment.notRecognized:
-        declared = origin == environment.source and not origin.endswith((".lock", ".txt"))
         text += (
             " Not installed, because DJAMP PRO does not know which package provides them: "
             f"{', '.join(environment.notRecognized)}. If the app needs them, add their packages to "
-            f"{origin if declared else 'requirements.txt'}."
+            f"{_package_list(environment.source)}."
         )
     return text
