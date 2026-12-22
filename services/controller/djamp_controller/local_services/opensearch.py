@@ -78,7 +78,7 @@ class OpenSearchService(LocalService):
     def command(self, installation: Installation, folder: Path, runtime_dir: Path) -> List[str]:
         return [str(installation.bin_dir / self.program)]
 
-    def is_ready(self, installation: Installation) -> bool:
+    def is_ready(self, installation: Installation, folder: Path) -> bool:
         # "Yellow" means that all data can be read and written. After a start it takes a
         # moment to open the existing data. The address answers before that.
         return web_page_answers(

@@ -8,7 +8,11 @@ import Code from '../ui/Code';
 import FormRow from '../ui/FormRow';
 import type { ProjectTabProps } from './tabProps';
 
-export default function DatabaseTab({ project, condition }: ProjectTabProps) {
+interface DatabaseTabProps extends ProjectTabProps {
+  onOpenDatabases: (id: string) => void;
+}
+
+export default function DatabaseTab({ project, condition, onOpenDatabases }: DatabaseTabProps) {
   const { t } = useI18n();
   const open = useOpeners();
   const [busy, setBusy] = useState<'shell' | 'admin' | null>(null);
@@ -42,7 +46,12 @@ export default function DatabaseTab({ project, condition }: ProjectTabProps) {
         <bdi>{t.common.databaseTypes[database.type]}</bdi>
       </FormRow>
       <FormRow label={t.database.server} plain>
-        <Code>{`127.0.0.1:${database.port}`}</Code>
+        <span className="-my-1 flex items-center gap-2">
+          <Code>{`127.0.0.1:${database.port}`}</Code>
+          <Button size="sm" variant="quiet" onClick={() => onOpenDatabases(database.type)}>
+            {t.notices.openDatabases}
+          </Button>
+        </span>
       </FormRow>
       <FormRow label={t.database.name} plain>
         {database.name ? <Code>{database.name}</Code> : t.common.notSet}

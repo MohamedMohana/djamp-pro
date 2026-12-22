@@ -44,7 +44,7 @@ class RedisService(LocalService):
     def command(self, installation: Installation, folder: Path, runtime_dir: Path) -> List[str]:
         return [str(installation.bin_dir / self.program), str(self._config(folder))]
 
-    def is_ready(self, installation: Installation) -> bool:
+    def is_ready(self, installation: Installation, folder: Path) -> bool:
         # While it loads its data it answers "-LOADING".
         try:
             with socket.create_connection((HOST, self.port), timeout=1) as client:

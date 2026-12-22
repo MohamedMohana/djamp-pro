@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { api } from '../services/api';
 import type { Project, ProjectStatus } from '../types';
+import { createLocalServiceStore, type LocalServicesState } from './localServices';
 import { createProjectStore, type ProjectsState } from './projects';
 import { createServiceStore, type ServicesState } from './services';
 import {
@@ -13,6 +14,7 @@ import {
 
 export const projectStore = createProjectStore(api);
 export const serviceStore = createServiceStore(api);
+export const localServiceStore = createLocalServiceStore(api);
 
 export function useProjects(): ProjectsState {
   return useSyncExternalStore(projectStore.subscribe, projectStore.getState);
@@ -20,6 +22,10 @@ export function useProjects(): ProjectsState {
 
 export function useServices(): ServicesState {
   return useSyncExternalStore(serviceStore.subscribe, serviceStore.getState);
+}
+
+export function useLocalServices(): LocalServicesState {
+  return useSyncExternalStore(localServiceStore.subscribe, localServiceStore.getState);
 }
 
 /** Everything the window shows about how one project is doing. */

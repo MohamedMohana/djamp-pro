@@ -16,7 +16,7 @@ To run your projects you need a Python runtime for them, chosen per project:
 - `conda`, or
 - an interpreter you already have (system or custom path).
 
-Optional, depending on what you use: PostgreSQL, MySQL, Redis, Qdrant, Chroma, or OpenSearch, installed with Homebrew (see [Local services](SERVICES.md)), and the `code` command for VS Code.
+Optional, depending on what you use: databases such as PostgreSQL, which the app installs with [Homebrew](https://brew.sh) when you ask for it (see [Local services](SERVICES.md)), and the `code` command for VS Code.
 
 #### Where the app looks for tools
 

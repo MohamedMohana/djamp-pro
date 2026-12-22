@@ -261,6 +261,51 @@ pub async fn get_database_admin_url(project_id: String) -> Result<Value, String>
 }
 
 #[tauri::command]
+pub async fn get_local_services() -> Result<Value, String> {
+    sidecar::get_json("/api/services").await
+}
+
+#[tauri::command]
+pub async fn start_all_local_services() -> Result<Value, String> {
+    sidecar::post_json("/api/services/start", &json!({})).await
+}
+
+#[tauri::command]
+pub async fn stop_all_local_services() -> Result<Value, String> {
+    sidecar::post_json("/api/services/stop", &json!({})).await
+}
+
+#[tauri::command]
+pub async fn start_local_service(service_id: String) -> Result<Value, String> {
+    sidecar::post_json(&format!("/api/services/{service_id}/start"), &json!({})).await
+}
+
+#[tauri::command]
+pub async fn stop_local_service(service_id: String) -> Result<Value, String> {
+    sidecar::post_json(&format!("/api/services/{service_id}/stop"), &json!({})).await
+}
+
+#[tauri::command]
+pub async fn update_local_service(service_id: String, changes: Value) -> Result<Value, String> {
+    sidecar::patch_json(&format!("/api/services/{service_id}"), &changes).await
+}
+
+#[tauri::command]
+pub async fn install_local_service(service_id: String) -> Result<Value, String> {
+    sidecar::post_json(&format!("/api/services/{service_id}/install"), &json!({})).await
+}
+
+#[tauri::command]
+pub async fn cancel_local_service_install(service_id: String) -> Result<(), String> {
+    sidecar::delete(&format!("/api/services/{service_id}/install")).await
+}
+
+#[tauri::command]
+pub async fn get_local_service_log(service_id: String, source: String) -> Result<String, String> {
+    sidecar::get_json(&format!("/api/services/{service_id}/logs?source={source}")).await
+}
+
+#[tauri::command]
 pub async fn get_logs(project_id: String, source: String) -> Result<String, String> {
     sidecar::get_json(&format!("/api/logs/{project_id}/{source}")).await
 }

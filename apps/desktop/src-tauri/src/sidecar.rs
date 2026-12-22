@@ -293,6 +293,7 @@ async fn sidecar_supports_required_routes() -> bool {
 
     paths.contains_key("/api/databases/{project_id}/admin-url")
         && paths.contains_key("/api/databases/{project_id}/admin")
+        && paths.contains_key("/api/services")
 }
 
 fn kill_stale_sidecar_listener_best_effort(force: bool) {

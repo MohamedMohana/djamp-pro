@@ -65,7 +65,7 @@ def web(path):
         client.sendall(b"HTTP/1.1 " + status + b"\\r\\nContent-Length: 0\\r\\n\\r\\n")
     return answer
 
-def serve(host, port, answer):
+def serve(host, port, answer, started=lambda: None):
     if note("crash") is not None:
         sys.exit(note("crash"))
     received = []
@@ -74,6 +74,7 @@ def serve(host, port, answer):
     while note("hold-start") is not None and not received:
         time.sleep(0.01)
     server = listen(host, port)
+    started()
     server.settimeout(0.01)
     while not received:
         try:
@@ -99,9 +100,18 @@ with open(os.path.join(folder, "PG_VERSION")) as file:
     if file.read().strip() != {series!r}:
         sys.exit("FATAL:  database files are incompatible with server")
 os.chdir(folder)
-serve(option("-h"), option("-p"), lambda client: None)
+def note_state(state):
+    with open("postmaster.pid", "w") as file:
+        file.write("\\n".join([str(os.getpid()), folder, "0", option("-p"), "/tmp", option("-h"), "", state, ""]))
+note_state("starting")
+serve(option("-h"), option("-p"), lambda client: None, started=lambda: note_state("ready   "))
+os.remove("postmaster.pid")
 """,
+    # Keeps what it was asked, and the language it would use for the text in a database.
     "initdb": """
+import json
+with open(os.path.join(here, "initdb-calls"), "a") as file:
+    file.write(json.dumps({{"args": args, "language": os.environ.get("LC_ALL")}}) + "\\n")
 folder = option("-D")
 with open(os.path.join(folder, "PG_VERSION"), "w") as file:
     file.write({series!r} + "\\n")
@@ -189,8 +199,9 @@ with open(os.path.join(prefix, "brew-calls"), "a") as file:
 names = [arg for arg in sys.argv[2:] if not arg.startswith("-")]
 if not os.path.exists(os.path.join(os.environ["HOMEBREW_CACHE"], "api", "packages")):
     sys.exit("Error: The list of packages would be downloaded again.")
-with open(os.path.join(os.environ["HOMEBREW_CACHE"], "a large download"), "w"):
-    pass
+os.mkdir(os.path.join(os.environ["HOMEBREW_CACHE"], "downloads"))
+with open(os.path.join(os.environ["HOMEBREW_CACHE"], "downloads", "file.incomplete"), "wb") as file:
+    file.truncate(7_000_000)
 print("==> Fetching", ", ".join(names), flush=True)
 try:
     while os.path.exists(os.path.join(prefix, "bin", "hold-install")):
@@ -249,7 +260,8 @@ class FakeHomebrew:
         (prefix / "opt").mkdir(parents=True)
         (prefix / "available").mkdir()
         (prefix / "cache" / "api").mkdir(parents=True)
-        (prefix / "cache" / "api" / "packages").touch()
+        with open(prefix / "cache" / "api" / "packages", "wb") as packages:
+            packages.truncate(30_000_000)
         self._write(prefix / "bin" / "brew", _BREW.format(python=sys.executable))
 
     def add(self, keg: str, service: str, version: str, where: str = "opt") -> Path:
