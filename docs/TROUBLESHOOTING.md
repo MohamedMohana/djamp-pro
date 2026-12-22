@@ -46,6 +46,12 @@ Click **Databases** in the sidebar and select it. The page says what is wrong. T
 
 Its **Log** tab shows the end of its log. The full log is in `logs/database/` in the app data folder, for example `postgres.log`.
 
+When the database runs but a project still cannot use it, the project's page says why:
+
+- **"The project's .env file names a MySQL server ..., which doesn't answer"**: the project uses a server of its own. Start that one, or use the one that DJAMP PRO runs, see [Your own MySQL or Redis](SERVICES.md#your-own-mysql-or-redis).
+- **"MySQL is running, but DJAMP PRO couldn't prepare this project's database there"**: the `.env` asks for a name that DJAMP PRO cannot create, or it has a password for `root`, who has none in DJAMP PRO's MySQL. The details say which.
+- **`mysqlclient` could not be installed**: this package is compiled on your Mac, which needs Apple's Command Line Tools. Run `xcode-select --install`, then start the project again.
+
 ## 6) Runtime mode issues
 
 - `uv` mode: install `uv` (`brew install uv`). The project's log says which packages were installed and why a build failed.

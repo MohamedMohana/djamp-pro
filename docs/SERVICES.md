@@ -9,7 +9,7 @@ Click **Databases** in the sidebar to see all of them, with their state, version
 - turn on **Start with DJAMP PRO** for the ones you need every day;
 - install a missing one.
 
-PostgreSQL also starts together with the first project that uses it. The others do not, so start them yourself or turn on **Start with DJAMP PRO**. Quitting the app stops them all.
+PostgreSQL, MySQL, and Redis also start together with a project that uses them, see [Databases of your projects](#databases-of-your-projects). Start the others yourself, or turn on **Start with DJAMP PRO**. Quitting the app stops them all.
 
 ## Where the programs come from
 
@@ -81,7 +81,58 @@ import chromadb
 client = chromadb.HttpClient(host="127.0.0.1", port=18000)
 ```
 
-A project that uses PostgreSQL gets its own user and database from its `.env`; see [Database behavior](../README.md#how-it-works).
+## Databases of your projects
+
+A project uses PostgreSQL or MySQL if you chose it when you added the project. Redis has a switch of its own, there and on the project's **Database** tab. When the project starts, DJAMP PRO:
+
+1. starts these databases, unless they are running already;
+2. creates the project's database and user in PostgreSQL or MySQL if they are missing, with the name, user, and password from the project's `.env`;
+3. gives the project the addresses, as environment variables.
+
+| Database | Variables |
+|---|---|
+| PostgreSQL, MySQL | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DATABASE_URL` |
+| Redis | `REDIS_HOST`, `REDIS_PORT`, `REDIS_URL` |
+
+The variables are also added to the `.env`, in a marked block at its end, so that commands in your own terminal find the same databases. For MySQL and Redis the block only contains what your own lines do not say. If those use other names, such as `MYSQL_DATABASE`, the project gets these too.
+
+When the project stops, its databases keep running, because other projects may use them.
+
+### Your own MySQL or Redis
+
+The `.env` has the last word. If it names another server, the project keeps using that one, and DJAMP PRO starts and changes nothing. That can be a server on another port of this Mac, such as MySQL's usual 3306, or one on another computer. A name from Docker Compose, such as `DB_HOST=db`, counts too, although nothing answers to it outside Docker. The project's **Database** tab shows which server the project uses.
+
+To use the one that DJAMP PRO runs, change the address in the `.env` to `127.0.0.1` with port `33069` for MySQL, or `6389` for Redis. This also works for a project that you added without a database. The server has its own data, so start the project once, which creates its database there. Then run **Migrate**, or copy your data:
+
+```bash
+"$(brew --prefix)/opt/mysql@8.4/bin/mysqldump" -h 127.0.0.1 -P 3306 -u root -p shop > ~/shop.sql
+```
+
+```bash
+"$(brew --prefix)/opt/mysql@8.4/bin/mysql" -h 127.0.0.1 -P 33069 -u root shop < ~/shop.sql
+```
+
+A project that was added with PostgreSQL always uses the one that DJAMP PRO runs.
+
+### MySQL in Django
+
+Django talks to MySQL through the package `mysqlclient`, which is compiled on your Mac when it is installed. That needs Apple's Command Line Tools, so run `xcode-select --install` once. DJAMP PRO tells the compiler where to find MySQL.
+
+### One Redis for all projects
+
+All projects share one Redis. To keep their data apart, give each project a number of its own at the end of the address in its `.env`: `REDIS_URL=redis://127.0.0.1:6389/1` in one, `/2` in the next. There are 16 of them, from 0 to 15.
+
+In the settings of a Django project, this uses Redis as the cache and for Celery:
+
+```python
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": os.environ["REDIS_URL"],
+    }
+}
+CELERY_BROKER_URL = os.environ["REDIS_URL"]
+```
 
 ## Where the data is
 

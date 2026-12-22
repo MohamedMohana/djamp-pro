@@ -73,6 +73,8 @@ Python Controller Sidecar (services/controller)
 
 To add a service, write its module and add it to `catalog.py`.
 
+`project_services.py` connects MySQL and Redis with the projects. From a project's settings and its `.env` it works out which server the project uses. If that is DJAMP PRO's, it starts the server before the project, creates the database and user in MySQL, and gives the project the variables. It never touches another server. PostgreSQL has its own way in `start_project` (`main.py`) and `database.py`.
+
 When the controller quits, it stops the projects first and then signals all databases. The desktop app allows three seconds for that; a database that needs longer finishes on its own.
 
 ## Data model
