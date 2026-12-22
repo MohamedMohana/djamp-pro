@@ -559,8 +559,12 @@ def test_notes_about_a_deleted_project_go_away(build) -> None:
     [
         ("code", "the project's code", "requirements.txt"),
         ("conda environment shop", "the conda environment shop", "requirements.txt"),
+        (".venv folder", "the .venv folder", "requirements.txt"),
         ("requirements.txt", "requirements.txt", "requirements.txt"),
+        ("requirements/local.txt", "requirements/local.txt", "requirements/local.txt"),
         ("pyproject.toml", "pyproject.toml", "pyproject.toml"),
+        ("uv.lock", "uv.lock", "pyproject.toml"),
+        ("backend/uv.lock", "backend/uv.lock", "backend/pyproject.toml"),
     ],
 )
 def test_the_summary_says_what_was_not_installed(source: str, origin: str, file: str) -> None:
