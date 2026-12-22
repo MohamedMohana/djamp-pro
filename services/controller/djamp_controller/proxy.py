@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import json
 import os
 import platform
 import re
 import shutil
+import ssl
 import tarfile
 import tempfile
 import urllib.request
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from .certificates import _generate_certificate
 from .domains import _project_domains
@@ -26,7 +26,9 @@ from .processes import SERVICE_PROCESSES, _is_port_open
 from .registry import load_registry_sync, save_registry_sync
 from .subprocess_security import _find_allowed_executable, _prepend_path_env, _run_blocking
 
-CADDY_GITHUB_LATEST = "https://api.github.com/repos/caddyserver/caddy/releases/latest"
+CADDY_RELEASES = "https://github.com/caddyserver/caddy/releases"
+# What macOS ships for programs that use OpenSSL.
+MACOS_CERTIFICATES = Path("/etc/ssl/cert.pem")
 
 
 def _caddy_binary() -> Optional[str]:
@@ -57,10 +59,35 @@ def _caddy_binary() -> Optional[str]:
     return _find_allowed_executable("caddy", _repo_root())
 
 
-def _download_file(url: str, dest: Path) -> None:
+def _https_context() -> ssl.SSLContext:
+    """Python looks for certificates in a folder that is fixed when it is built. The app
+    brings its own Python, and most Macs do not have the folder of the Mac that built it.
+    They do have the certificates of macOS."""
+    context = ssl.create_default_context()
+    if ssl.get_default_verify_paths().cafile is None and MACOS_CERTIFICATES.is_file():
+        context.load_verify_locations(MACOS_CERTIFICATES)
+    return context
+
+
+def _open_url(url: str, timeout: float) -> Any:
     request = urllib.request.Request(url, headers={"User-Agent": "DJAMP-PRO"})
-    with urllib.request.urlopen(request, timeout=60) as response:
+    return urllib.request.urlopen(request, timeout=timeout, context=_https_context())
+
+
+def _download_file(url: str, dest: Path) -> None:
+    with _open_url(url, timeout=60) as response:
         dest.write_bytes(response.read())
+
+
+def _latest_caddy_version() -> str:
+    # GitHub forwards this address to the newest release. Its API knows the version too, but
+    # answers only 60 times an hour for everyone who shares an internet connection.
+    with _open_url(f"{CADDY_RELEASES}/latest", timeout=30) as response:
+        address = response.url
+    match = re.fullmatch(re.escape(CADDY_RELEASES) + r"/tag/v(\d+(?:\.\d+)+)", address)
+    if not match:
+        raise RuntimeError(f"no release found at {address}")
+    return match.group(1)
 
 
 def _hash_file(path: Path, algorithm: str) -> str:
@@ -85,31 +112,19 @@ def _ensure_caddy_installed() -> CommandResult:
         return CommandResult(success=False, error="Automatic Caddy install is only implemented for macOS")
 
     try:
-        request = urllib.request.Request(CADDY_GITHUB_LATEST, headers={"User-Agent": "DJAMP-PRO"})
-        with urllib.request.urlopen(request, timeout=30) as response:
-            release = json.loads(response.read().decode("utf-8"))
-
-        tag = str(release.get("tag_name") or "").strip()
-        version = tag.lstrip("v")
-        assets = {a["name"]: a["browser_download_url"] for a in (release.get("assets") or [])}
-
+        version = _latest_caddy_version()
         arch = platform.machine().lower()
         arch_key = "arm64" if arch in ("arm64", "aarch64") else "amd64"
         tar_name = f"caddy_{version}_mac_{arch_key}.tar.gz"
         sums_name = f"caddy_{version}_checksums.txt"
-
-        tar_url = assets.get(tar_name)
-        sums_url = assets.get(sums_name)
-        if not tar_url or not sums_url:
-            return CommandResult(success=False, error=f"Caddy release assets not found for {tar_name}")
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             tar_path = tmp / tar_name
             sums_path = tmp / sums_name
 
-            _download_file(tar_url, tar_path)
-            _download_file(sums_url, sums_path)
+            _download_file(f"{CADDY_RELEASES}/download/v{version}/{tar_name}", tar_path)
+            _download_file(f"{CADDY_RELEASES}/download/v{version}/{sums_name}", sums_path)
 
             expected: Optional[str] = None
             for line in sums_path.read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -142,7 +157,11 @@ def _ensure_caddy_installed() -> CommandResult:
             dest.chmod(0o755)
             return CommandResult(success=True, output=str(dest))
     except Exception as exc:
-        return CommandResult(success=False, error=str(exc))
+        return CommandResult(
+            success=False,
+            error=f"Caddy, the web proxy, could not be downloaded: {exc}\n"
+            "You can install it with Homebrew instead: brew install caddy",
+        )
 
 
 def _render_caddyfile(projects: List[Project]) -> str:
@@ -181,12 +200,6 @@ def _render_caddyfile(projects: List[Project]) -> str:
         if project.httpsEnabled and project.certificatePath:
             key_path = re.sub(r"\.crt$", ".key", project.certificatePath)
             lines.append(f"  tls {q(project.certificatePath)} {q(key_path)}")
-        if project.database.type == "postgres":
-            lines.append("  @dbadmin path /phpmyadmin /phpmyadmin/ /phpMyAdmin /phpMyAdmin/ /phpMyAdmin5 /phpMyAdmin5/")
-            lines.append("  handle @dbadmin {")
-            lines.append(f"    rewrite * /api/databases/{project.id}/admin")
-            lines.append("    reverse_proxy 127.0.0.1:8765")
-            lines.append("  }")
         lines.append(f"  reverse_proxy 127.0.0.1:{project.port}")
         lines.append("}")
         lines.append("")

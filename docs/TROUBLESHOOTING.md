@@ -30,7 +30,7 @@ Use elevated run for host/trust operations.
 
 ## 4) Caddy start/reload errors
 
-- Ensure `caddy` exists in `PATH` or bundled binary location.
+- **"Caddy, the web proxy, could not be downloaded"**: DJAMP PRO downloads Caddy from GitHub when it starts the first project. Check the internet connection and start the project again. Or install Caddy with `brew install caddy`; DJAMP PRO then uses that one.
 - Confirm ports are available (80/443 by default).
 - Check proxy logs under app data `logs/proxy`.
 
