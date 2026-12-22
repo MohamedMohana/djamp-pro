@@ -29,6 +29,7 @@ from djamp_controller.local_services.chroma import ChromaService
 from djamp_controller.local_services.folders import choose
 from djamp_controller.local_services.manager import ServiceManager
 from djamp_controller.local_services.mysql import MySQLService
+from djamp_controller.local_services.opensearch import OpenSearchService
 from djamp_controller.local_services.postgres import PostgresService
 from djamp_controller.local_services.programs import find_installations
 from djamp_controller.local_services.qdrant import QdrantService
@@ -90,6 +91,10 @@ def qdrant() -> QdrantService:
 
 def chroma() -> ChromaService:
     return ChromaService(free_port())
+
+
+def opensearch() -> OpenSearchService:
+    return OpenSearchService(free_port(), transport_port=free_port())
 
 
 def data_folder(name: str) -> Path:
@@ -212,6 +217,7 @@ def test_the_users_own_database_settings_are_not_passed_on(monkeypatch) -> None:
         ("redis", redis(), "8.12.2", "SIGTERM"),
         ("qdrant", qdrant(), "1.21.0", "SIGTERM"),
         ("chromadb", chroma(), "1.4.4", "SIGTERM"),
+        ("opensearch", opensearch(), "3.10.1", "SIGTERM"),
     ],
 )
 def test_start_and_stop(homebrew, new_manager, keg, service, version, stopped_by) -> None:
@@ -262,6 +268,17 @@ def test_a_server_that_ends_while_starting_says_why(homebrew, new_manager) -> No
     (folder / "crash").unlink()
     manager.start("mysql")
     assert manager.status("mysql", SETTINGS)["problem"] is None
+
+
+def test_the_reason_is_found_in_the_output_of_a_java_program(homebrew, new_manager) -> None:
+    folder = homebrew.add("opensearch", "opensearch", "3.10.1")
+    reason = "java.lang.IllegalStateException: cannot downgrade a node from 3.11.0 to 3.10.1"
+    (folder / "crash").write_text(
+        f"[2026-12-22][ERROR] uncaught exception\n{reason}\n\tat org.opensearch.a(A.java:1)\n"
+        "\tat org.opensearch.b(B.java:2)\nFor complete error details, refer to the log\n"
+    )
+    problem = problem_of(lambda: new_manager(opensearch()).start("opensearch"))
+    assert (problem.code, problem.params["detail"]) == ("start_failed", reason)
 
 
 def test_a_server_that_ends_on_its_own_is_noticed(homebrew, new_manager) -> None:
@@ -439,6 +456,50 @@ def test_qdrant_is_closed_to_websites_and_the_internet(homebrew) -> None:
     assert service.console_url(copy) == "http://127.0.0.1:6343/dashboard"
 
 
+def test_opensearch_leaves_the_settings_and_logs_in_homebrew_alone(homebrew) -> None:
+    keg = homebrew.add("opensearch", "opensearch", "3.10.1_2").parent
+    service = OpenSearchService(9210, transport_port=9310)
+    (copy,) = find_installations(service)
+    assert copy.version == "3.10.1", "from the folder name, because Java starts slowly"
+    folder = data_folder("opensearch")
+    folder.mkdir()
+    config = folder / "config"
+    assert service.environment(folder) == {"OPENSEARCH_PATH_CONF": str(config)}
+
+    service.prepare(copy, folder)
+    settings = json.loads((config / "opensearch.yml").read_text(encoding="utf-8"))
+    assert settings["network.host"] == "127.0.0.1"
+    assert settings["discovery.type"] == "single-node", "it would look for other servers"
+    assert (settings["http.port"], settings["transport.port"]) == (9210, 9310)
+    assert settings["path.data"] == str(folder / "data")
+
+    expected = """\
+11-:-XX:+UseG1GC
+-Djava.io.tmpdir=${OPENSEARCH_TMPDIR}
+21-:-javaagent:agent/opensearch-agent.jar
+-Xms256m
+-Xmx1g
+-XX:ErrorFile=${OPENSEARCH_TMPDIR}/java-error-%p.log
+"""
+    assert (config / "jvm.options").read_text(encoding="utf-8") == expected
+
+    # A copy that Homebrew built on this Mac keeps the file in another place.
+    (keg / "libexec" / "config").mkdir(parents=True)
+    (keg / ".bottle" / "etc" / "opensearch" / "jvm.options").replace(
+        keg / "libexec" / "config" / "jvm.options"
+    )
+    service.prepare(copy, folder)
+    assert (config / "jvm.options").read_text(encoding="utf-8") == expected
+
+
+def test_opensearch_says_whether_it_can_search_vectors(homebrew) -> None:
+    keg = homebrew.add("opensearch", "opensearch", "3.10.1").parent
+    (copy,) = find_installations(opensearch())
+    assert opensearch().features(copy)[0]["available"] is False
+    (keg / "libexec" / "plugins" / "opensearch-knn").mkdir(parents=True)
+    assert opensearch().features(copy)[0]["available"] is True
+
+
 def test_redis_gets_its_modules_and_a_quoted_folder(homebrew) -> None:
     programs_folder = homebrew.add("redis", "redis", "8.12.2")
     module = programs_folder.parent / "lib" / "redis" / "modules" / "redisearch.so"
@@ -502,7 +563,7 @@ def test_data_of_a_version_that_is_gone_is_not_opened_with_another(homebrew, new
     manager = new_manager(postgres())
     manager.start("postgres")
     manager.stop("postgres")
-    shutil.rmtree(homebrew.prefix / "opt" / "postgresql@14")
+    (homebrew.prefix / "opt" / "postgresql@14").unlink()
     homebrew.add("postgresql@18", "postgres", "18.7")
 
     problem = problem_of(lambda: manager.start("postgres"))
@@ -730,6 +791,31 @@ def test_install_asks_homebrew_for_what_is_missing(homebrew, new_manager) -> Non
     assert call["settings"]["HOMEBREW_NO_INSTALL_CLEANUP"] == "1"
 
 
+def test_an_install_needs_enough_space_and_leaves_no_downloads(
+    homebrew, new_manager, monkeypatch
+) -> None:
+    homebrew.add("redis", "redis", "8.12.2", where="available")
+    manager = new_manager(redis())
+    size = manager.status("redis", SETTINGS)["install"]
+    needed = size["downloadMegabytes"] + size["diskMegabytes"]
+    free = [needed - 1]
+    monkeypatch.setattr(
+        homebrew_module.shutil, "disk_usage", lambda path: SimpleNamespace(free=free[0] * 1_000_000)
+    )
+    problem = problem_of(lambda: manager.install("redis"))
+    assert (problem.code, problem.params) == ("disk_full", {"needed": needed, "free": needed - 1})
+    assert homebrew.calls == []
+
+    free[0] = needed
+    manager.install("redis")
+    assert install_done(manager, "redis")["state"] == "stopped"
+    downloads = Path(homebrew.calls[0]["settings"]["HOMEBREW_CACHE"])
+    usual = homebrew.prefix / "cache"
+    assert downloads != usual and not downloads.exists()
+    assert [entry.name for entry in usual.iterdir()] == ["api"], "nothing was added"
+    assert (usual / "api" / "packages").exists(), "nothing was removed"
+
+
 def test_homebrew_gets_our_own_recipe_for_what_it_does_not_have(homebrew, new_manager) -> None:
     homebrew.add("qdrant", "qdrant", "1.21.0", where="available")
     manager = new_manager(qdrant())
@@ -836,6 +922,7 @@ def test_the_catalog_keeps_the_ports_that_projects_use(homebrew) -> None:
         "redis": 6389,
         "qdrant": 6343,
         "chroma": 18000,
+        "opensearch": 9210,
     }
 
 

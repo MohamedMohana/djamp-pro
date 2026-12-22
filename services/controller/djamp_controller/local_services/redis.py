@@ -7,7 +7,7 @@ import socket
 from pathlib import Path
 from typing import Any, Dict, List
 
-from .base import HOST, Installation, LocalService
+from .base import HOST, Installation, LocalService, Size
 
 # Module file and what it adds. Vector sets need no module.
 _MODULES = (
@@ -25,6 +25,7 @@ class RedisService(LocalService):
     program = "redis-server"
     kegs = ("redis", "redis@*")
     formulas = ("redis",)
+    size = Size(download=25, disk=60)
 
     def parse_version(self, output: str) -> str:
         match = re.search(r"Redis server v=(\d+(?:\.\d+)*)", output)

@@ -73,7 +73,17 @@ def _formula_of(keg: Path) -> str:
     return real.parent.name if real.parent.parent.name == "Cellar" else keg.name
 
 
+def _folder_version(bin_dir: Path) -> str:
+    """The version in a path such as `Cellar/opensearch/3.10.1_1/bin`, where "_1" counts
+    Homebrew's own changes."""
+    keg = bin_dir.resolve().parent
+    return keg.name.partition("_")[0] if keg.parent.parent.name == "Cellar" else ""
+
+
 def _inspect(service: LocalService, bin_dir: Path, formula: str) -> Optional[Installation]:
+    if service.version_from_folder:
+        version = _folder_version(bin_dir)
+        return Installation(bin_dir, version, service.series(version), formula) if version else None
     result = program_output(bin_dir / service.program, "--version")
     if not result.success:
         # Homebrew programs break when a library they use was upgraded or removed.

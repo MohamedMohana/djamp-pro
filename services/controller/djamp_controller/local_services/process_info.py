@@ -94,8 +94,8 @@ def listener_on(port: int) -> Optional[Listener]:
 
 
 def works_in(pid: int, folder: Path) -> bool:
-    """Whether the process has this folder as its working directory. Every database
-    server moves into its data folder when it starts."""
+    """Whether the process has this folder as its working directory. Every service is
+    started in its data folder, and stays there."""
     try:
         wanted = folder.stat()
     except OSError:

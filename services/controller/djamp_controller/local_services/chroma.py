@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List
 
-from .base import HOST, Installation, LocalService, web_page_answers
+from .base import HOST, Installation, LocalService, Size, web_page_answers
 from .homebrew import OWN_TAP
 
 _RECIPE = """\
@@ -52,6 +52,7 @@ class ChromaService(LocalService):
     kegs = ("chromadb",)
     formulas = (f"{OWN_TAP}/chromadb",)
     recipe = _RECIPE
+    size = Size(download=60, disk=60)
 
     def parse_version(self, output: str) -> str:
         match = re.match(r"chroma (\d+(?:\.\d+)+)\s*$", output)

@@ -41,7 +41,7 @@ def note(name):
 
 if note("broken") is not None:
     sys.exit(note("broken"))
-if args == ["--version"]:
+if args == ["--version"] and {version_output!r}:
     print({version_output!r})
     sys.exit()
 
@@ -49,6 +49,13 @@ def option(name):
     if name in args:
         return args[args.index(name) + 1]
     return next(arg.split("=", 1)[1] for arg in args if arg.startswith(name + "="))
+
+def listen(host, port):
+    server = socket.socket()
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind((host, int(port)))
+    server.listen()
+    return server
 
 # Answers web requests for one address.
 def web(path):
@@ -66,10 +73,7 @@ def serve(host, port, answer):
         signal.signal(number, lambda number, frame: received.append(number))
     while note("hold-start") is not None and not received:
         time.sleep(0.01)
-    server = socket.socket()
-    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    server.bind((host, int(port)))
-    server.listen()
+    server = listen(host, port)
     server.settimeout(0.01)
     while not received:
         try:
@@ -143,16 +147,26 @@ serve(settings["bind"], settings["port"], lambda c: c.recv(6) == b"PING\\r\\n" a
 import json
 with open(option("--config-path")) as file:
     service = json.load(file)["service"]
-second = socket.socket()
-second.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-second.bind((service["host"], service["grpc_port"]))
-second.listen()
+second = listen(service["host"], service["grpc_port"])
 serve(service["host"], service["http_port"], web("/readyz"))
 """,
     "chroma": """
 if args[0] != "run" or not os.path.isdir(option("--path")):
     sys.exit("error: unrecognized arguments")
 serve(option("--host"), option("--port"), web("/api/v2/heartbeat"))
+""",
+    # Works in the folder of its programs, like the real one.
+    "opensearch": """
+import json
+os.chdir(here)
+config = os.environ["OPENSEARCH_PATH_CONF"]
+for name in ("jvm.options", "log4j2.properties"):
+    open(os.path.join(config, name)).close()
+with open(os.path.join(config, "opensearch.yml")) as file:
+    settings = json.load(file)
+second = listen(settings["network.host"], settings["transport.port"])
+healthy = web("/_cluster/health?wait_for_status=yellow&timeout=500ms")
+serve(settings["network.host"], settings["http.port"], healthy)
 """,
 }
 
@@ -166,10 +180,17 @@ def tap(user, name):
 if sys.argv[1] == "--repository":
     print(tap(*sys.argv[2].split("/")))
     sys.exit()
+if sys.argv[1] == "--cache":
+    print(os.path.join(prefix, "cache"))
+    sys.exit()
 settings = {{key: value for key, value in os.environ.items() if key.startswith("HOMEBREW")}}
 with open(os.path.join(prefix, "brew-calls"), "a") as file:
     file.write(json.dumps({{"args": sys.argv[1:], "settings": settings}}) + "\\n")
 names = [arg for arg in sys.argv[2:] if not arg.startswith("-")]
+if not os.path.exists(os.path.join(os.environ["HOMEBREW_CACHE"], "api", "packages")):
+    sys.exit("Error: The list of packages would be downloaded again.")
+with open(os.path.join(os.environ["HOMEBREW_CACHE"], "a large download"), "w"):
+    pass
 print("==> Fetching", ", ".join(names), flush=True)
 try:
     while os.path.exists(os.path.join(prefix, "bin", "hold-install")):
@@ -193,7 +214,23 @@ _PROGRAMS = {
     "redis": ("redis-server",),
     "qdrant": ("qdrant",),
     "chroma": ("chroma",),
+    "opensearch": ("opensearch",),
 }
+
+# From the file that OpenSearch is published with, as Homebrew changes it.
+_JAVA_OPTIONS = """\
+## Memory
+-Xms1g
+-Xmx1g
+
+11-:-XX:+UseG1GC
+-Djava.io.tmpdir=${OPENSEARCH_TMPDIR}
+-XX:+HeapDumpOnOutOfMemoryError
+-XX:HeapDumpPath=data
+-XX:ErrorFile=logs/hs_err_pid%p.log
+9-:-Xlog:gc*,gc+age=trace,safepoint:file=/opt/homebrew/var/log/opensearch/gc.log:utctime,pid,tags
+21-:-javaagent:agent/opensearch-agent.jar
+"""
 
 _VERSION_OUTPUT = {
     "postgres": "postgres (PostgreSQL) {version} (Homebrew)",
@@ -201,6 +238,8 @@ _VERSION_OUTPUT = {
     "redis": "Redis server v={version} sha=00000000:0 malloc=libc bits=64 build=1",
     "qdrant": "qdrant {version}",
     "chroma": "chroma {version}",
+    # The real one needs seconds for the answer, so nobody should ask.
+    "opensearch": "",
 }
 
 
@@ -209,12 +248,15 @@ class FakeHomebrew:
         self.prefix = prefix
         (prefix / "opt").mkdir(parents=True)
         (prefix / "available").mkdir()
+        (prefix / "cache" / "api").mkdir(parents=True)
+        (prefix / "cache" / "api" / "packages").touch()
         self._write(prefix / "bin" / "brew", _BREW.format(python=sys.executable))
 
     def add(self, keg: str, service: str, version: str, where: str = "opt") -> Path:
         """Install a service, or with `where="available"` let `brew install` do it.
         Returns the folder with its programs."""
-        folder = self.prefix / where / keg / "bin"
+        folder = self.prefix / "Cellar" / keg / version / "bin"
+        (self.prefix / where / keg).symlink_to(folder.parent)
         series = version.split(".")[0]
         for program in _PROGRAMS[service]:
             text = _COMMON.format(
@@ -222,7 +264,12 @@ class FakeHomebrew:
                 version_output=_VERSION_OUTPUT[service].format(version=version),
             ) + _SCRIPTS[program].format(version=version, series=series)
             self._write(folder / program, text)
-        return folder
+        if service == "opensearch":
+            options = folder.parent / ".bottle" / "etc" / "opensearch" / "jvm.options"
+            options.parent.mkdir(parents=True)
+            options.write_text(_JAVA_OPTIONS, encoding="utf-8")
+        # `brew install` moves the link in "available", and then only this path is left.
+        return folder if where == "available" else self.prefix / where / keg / "bin"
 
     def add_pgvector(self, programs: Path, version: str = "1.0.0") -> None:
         control = programs.parent / "share" / "extension" / "vector.control"

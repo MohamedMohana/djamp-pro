@@ -15,6 +15,7 @@ from .base import (
     Installation,
     LocalService,
     ServiceProblem,
+    Size,
     service_env,
     version_key,
 )
@@ -29,6 +30,7 @@ class PostgresService(LocalService):
     kegs = ("postgresql", "postgresql@*")
     # Homebrew builds pgvector for the newest PostgreSQL versions only.
     formulas = ("postgresql@18", "pgvector")
+    size = Size(download=80, disk=250)
     # A "fast shutdown". SIGTERM would wait until every project has disconnected.
     stop_signal = signal.SIGINT
     data_tied_to_series = True

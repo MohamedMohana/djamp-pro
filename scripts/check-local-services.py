@@ -44,6 +44,10 @@ class Failure(Exception):
     pass
 
 
+# What can go wrong with one service, without a reason to give up on the others.
+PROBLEMS = (Failure, OSError, KeyError, IndexError, TypeError, subprocess.TimeoutExpired)
+
+
 def run(*command: str, stdin: str = "") -> str:
     result = subprocess.run(
         command, input=stdin, capture_output=True, text=True, timeout=60, check=False
@@ -131,6 +135,20 @@ def ask_chroma(status: dict[str, Any]) -> str:
     return answer["documents"][0][0]
 
 
+def store_in_opensearch(status: dict[str, Any]) -> None:
+    notes = f"{status['connection']['url']}/notes"
+    web("PUT", notes, {"mappings": {"properties": {"text": {"type": "text", "analyzer": "arabic"}}}})
+    web("PUT", f"{notes}/_doc/1?refresh=true", {"text": TEXT})
+    web("PUT", f"{notes}/_doc/2?refresh=true", {"text": "tea"})
+
+
+def ask_opensearch(status: dict[str, Any]) -> str:
+    # "The coffee" finds "coffee", which only works when it understands the language.
+    query = {"query": {"match": {"text": "القهوة"}}}
+    answer = web("POST", f"{status['connection']['url']}/notes/_search", query)
+    return answer["hits"]["hits"][0]["_source"]["text"]
+
+
 QUESTIONS: dict[str, Questions] = {
     "postgres": Questions(
         lambda status: psql(
@@ -154,7 +172,23 @@ QUESTIONS: dict[str, Questions] = {
     ),
     "qdrant": Questions(store_in_qdrant, ask_qdrant),
     "chroma": Questions(store_in_chroma, ask_chroma),
+    "opensearch": Questions(store_in_opensearch, ask_opensearch),
 }
+
+
+# Where the services that a browser can talk to show what was stored.
+DATA_PAGES: dict[str, Callable[[dict[str, Any]], str]] = {
+    "qdrant": lambda status: f"{status['connection']['url']}/collections/notes",
+    "chroma": lambda status: f"{chroma_collections(status)}/notes",
+    "opensearch": lambda status: f"{status['connection']['url']}/notes/_search",
+}
+
+
+def is_open_to_websites(url: str) -> bool:
+    """Whether a browser would let any website read this page."""
+    request = urllib.request.Request(url, headers={"Origin": "https://example.com"})
+    with urllib.request.urlopen(request, timeout=30) as answer:
+        return "Access-Control-Allow-Origin" in answer.headers
 
 
 # The controller
@@ -212,6 +246,15 @@ class Controller:
             time.sleep(0.2)
 
 
+def disk_use() -> int:
+    return int(run("du", "-sk", str(HOMEBREW / "Cellar")).split()[0]) // 1000
+
+
+def downloads() -> set[str]:
+    folder = Path.home() / "Library" / "Caches" / "Homebrew" / "downloads"
+    return {entry.name for entry in folder.iterdir()} if folder.exists() else set()
+
+
 def install(controller: Controller, service: str) -> None:
     controller.call("POST", f"/{service}/install")
     shown = ""
@@ -243,9 +286,13 @@ def check(controller: Controller, service: str, may_install: bool) -> dict[str, 
     status = controller.call("GET", f"/{service}")
     if status["install"]["command"] and may_install:
         print(f"   {status['install']['command']}", flush=True)
+        used, kept = disk_use(), downloads()
         began = time.monotonic()
         install(controller, service)
         row["Installed in"] = f"{time.monotonic() - began:.0f} s"
+        row["Added to the disk"] = f"{disk_use() - used} MB"
+        if downloads() - kept:
+            raise Failure(f"downloads were left behind: {sorted(downloads() - kept)}")
 
     began = time.monotonic()
     controller.call("POST", f"/{service}/start")
@@ -263,6 +310,8 @@ def check(controller: Controller, service: str, may_install: bool) -> dict[str, 
     QUESTIONS[service].store(status)
     expect_text(service, status, "after storing")
     row["Answered"] = "yes"
+    if service in DATA_PAGES and is_open_to_websites(DATA_PAGES[service](status)):
+        raise Failure("any website can read its data")
 
     began = time.monotonic()
     controller.call("POST", f"/{service}/stop")
@@ -297,7 +346,7 @@ def main() -> int:
                 try:
                     rows[service] = check(controller, service, options.install)
                     print(f"   {rows[service]}", flush=True)
-                except (Failure, OSError, KeyError, IndexError) as problem:
+                except PROBLEMS as problem:
                     failures[service] = f"{type(problem).__name__}: {problem}"
 
             print("== the controller crashes, and the next one takes over", flush=True)
@@ -311,7 +360,7 @@ def main() -> int:
                         raise Failure(f"process {before[service]} became {status['pid']}")
                     expect_text(service, status, "after a crash of the controller")
                     row["After a crash"] = "taken over"
-                except (Failure, OSError, KeyError, IndexError) as problem:
+                except PROBLEMS as problem:
                     failures[service] = f"{type(problem).__name__}: {problem}"
 
             print("== the app quits", flush=True)
@@ -332,7 +381,7 @@ def main() -> int:
             if failures:
                 print(f"\n===== end of controller.log\n{(controller.home / 'controller.log').read_text()[-4000:]}")
 
-    columns = ["Version", "Installed in", "First start", "Listens on", "Answered", "Stop",
+    columns = ["Version", "Installed in", "Added to the disk", "First start", "Listens on", "Answered", "Stop",
                "Data after a restart", "After a crash", "Ended after quitting"]
     lines = ["| | " + " | ".join(columns) + " |", "|---" * (len(columns) + 1) + "|"]
     lines += [f"| {name} | " + " | ".join(row.get(column, "") for column in columns) + " |" for name, row in rows.items()]

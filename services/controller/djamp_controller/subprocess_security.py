@@ -32,6 +32,7 @@ _ALLOWED_SUBPROCESS_EXECUTABLES = {
     "mysqld",
     "openssl",
     "openssl.exe",
+    "opensearch",
     "osascript",
     "pg_config",
     "pg_isready",

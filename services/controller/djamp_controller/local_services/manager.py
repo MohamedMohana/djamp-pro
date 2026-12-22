@@ -134,7 +134,13 @@ class ServiceManager:
             "logPath": str(service_log_path(service.id)),
             "connection": service.connection(),
             "consoleUrl": service.console_url(shown) if shown else None,
-            "install": {**install, "formulas": list(formulas), "command": install_command(formulas)},
+            "install": {
+                **install,
+                "formulas": list(formulas),
+                "command": install_command(formulas),
+                "downloadMegabytes": service.size.download,
+                "diskMegabytes": service.size.disk,
+            },
         }
 
     # What the user asks for
@@ -320,7 +326,7 @@ class ServiceManager:
         service = record.service
         service.prepare(installation, folder)
         runtime_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
-        env = service_env(installation.bin_dir)
+        env = {**service_env(installation.bin_dir), **service.environment(folder)}
         command = _sanitize_subprocess_command(
             service.command(installation, folder, runtime_dir()), folder, env
         )
