@@ -95,7 +95,7 @@ class QdrantService(LocalService):
         program = str(installation.bin_dir / self.program)
         return [program, "--config-path", str(self._config(folder))]
 
-    def is_ready(self, installation: Installation) -> bool:
+    def is_ready(self, installation: Installation, folder: Path) -> bool:
         return web_page_answers(self.port, "/readyz")
 
     def connection(self) -> Dict[str, Any]:

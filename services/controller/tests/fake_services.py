@@ -65,7 +65,7 @@ def web(path):
         client.sendall(b"HTTP/1.1 " + status + b"\\r\\nContent-Length: 0\\r\\n\\r\\n")
     return answer
 
-def serve(host, port, answer):
+def serve(host, port, answer, started=lambda: None):
     if note("crash") is not None:
         sys.exit(note("crash"))
     received = []
@@ -74,6 +74,7 @@ def serve(host, port, answer):
     while note("hold-start") is not None and not received:
         time.sleep(0.01)
     server = listen(host, port)
+    started()
     server.settimeout(0.01)
     while not received:
         try:
@@ -99,7 +100,12 @@ with open(os.path.join(folder, "PG_VERSION")) as file:
     if file.read().strip() != {series!r}:
         sys.exit("FATAL:  database files are incompatible with server")
 os.chdir(folder)
-serve(option("-h"), option("-p"), lambda client: None)
+def note_state(state):
+    with open("postmaster.pid", "w") as file:
+        file.write("\\n".join([str(os.getpid()), folder, "0", option("-p"), "/tmp", option("-h"), "", state, ""]))
+note_state("starting")
+serve(option("-h"), option("-p"), lambda client: None, started=lambda: note_state("ready   "))
+os.remove("postmaster.pid")
 """,
     "initdb": """
 folder = option("-D")

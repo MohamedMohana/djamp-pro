@@ -320,6 +320,10 @@ def check(controller: Controller, service: str, may_install: bool) -> dict[str, 
     controller.call("POST", f"/{service}/start")
     expect_text(service, controller.reach(service, "running", 120), "after a restart")
     row["Data after a restart"] = "kept"
+    # The user can open this log, so a good start must not look like a failure.
+    for line in Path(status["logPath"]).read_text(errors="replace").splitlines():
+        if "FATAL" in line:
+            raise Failure(f"its log says: {line}")
     return row
 
 

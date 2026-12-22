@@ -75,7 +75,13 @@ class PostgresService(LocalService):
         program = installation.bin_dir / self.program
         return [str(program), "-D", str(folder), "-p", str(self.port), "-h", HOST]
 
-    def is_ready(self, installation: Installation) -> bool:
+    def is_ready(self, installation: Installation, folder: Path) -> bool:
+        # A client that asks too early leaves "FATAL: the database system is starting up" in
+        # the log, which looks like a failure. So this looks at the server's own note first,
+        # as `pg_ctl` does. Versions before 10 do not write it.
+        noted = version_key(installation.version) >= (10,)
+        if noted and _noted_state(folder) not in ("ready", "standby"):
+            return False
         return _run_blocking(
             [
                 str(installation.bin_dir / "pg_isready"),
@@ -140,3 +146,13 @@ class PostgresService(LocalService):
             return ""
         match = re.search(r"default_version\s*=\s*'([^']+)'", text)
         return match.group(1) if match else "?"
+
+
+def _noted_state(folder: Path) -> str:
+    """How far a server is: the eighth line of the file it keeps while it runs."""
+    try:
+        text = (folder / "postmaster.pid").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    lines = text.splitlines()
+    return lines[7].strip() if len(lines) > 7 else ""

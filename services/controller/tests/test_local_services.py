@@ -291,6 +291,29 @@ def test_a_server_that_ends_on_its_own_is_noticed(homebrew, new_manager) -> None
     assert (status["state"], status["problem"]["code"]) == ("error", "stopped_unexpectedly")
 
 
+def test_postgres_is_not_asked_before_it_says_that_it_is_ready(homebrew) -> None:
+    """Its log would say "FATAL: the database system is starting up" otherwise."""
+    homebrew.add("postgresql@14", "postgres", "14.24")
+    service = postgres()
+    [installation] = find_installations(service)
+    folder = data_folder("postgres")
+    folder.mkdir()
+
+    def is_ready(state: str, version: str = "14.24") -> bool:
+        lines = ["4711", str(folder), "0", str(service.port), "/tmp", "127.0.0.1", "", state]
+        (folder / "postmaster.pid").write_text("\n".join(lines))
+        copy = Installation(installation.bin_dir, version, service.series(version))
+        return service.is_ready(copy, folder)
+
+    # A crash leaves the file behind, so what it says is not enough either.
+    assert not is_ready("ready   ")
+    with socket.create_server(("127.0.0.1", service.port)):
+        assert not is_ready("starting")
+        assert not is_ready("")
+        assert is_ready("ready   ")
+        assert is_ready("", version="9.6.24"), "this version does not say it"
+
+
 def test_a_slow_start_goes_on_after_the_wait_is_over(homebrew, new_manager) -> None:
     folder = homebrew.add("redis", "redis", "8.12.2")
     (folder / "hold-start").touch()

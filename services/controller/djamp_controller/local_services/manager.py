@@ -248,15 +248,15 @@ class ServiceManager:
             if record.transition:
                 return record.transition
             process, ready, installation = record.process, record.ready, record.installation
-            told_to_stop = record.told_to_stop
-        if process is None or installation is None:
+            folder, told_to_stop = record.folder, record.told_to_stop
+        if process is None or installation is None or folder is None:
             return ""
         if process.alive():
             if told_to_stop:
                 return "stopping"
             if ready:
                 return "running"
-            if not record.service.is_ready(installation):
+            if not record.service.is_ready(installation, folder):
                 return "starting"
             with record.guard:
                 if record.process is process:
@@ -358,8 +358,9 @@ class ServiceManager:
 
     def _wait_until_ready(self, record: _Record) -> bool:
         """False when the server ended instead."""
-        service, process, installation = record.service, record.process, record.installation
-        if process is None or installation is None:
+        service, process = record.service, record.process
+        installation, folder = record.installation, record.folder
+        if process is None or installation is None or folder is None:
             return False
         deadline = time.monotonic() + service.start_timeout
         while process.alive():
@@ -368,7 +369,7 @@ class ServiceManager:
             if self._closing.is_set():
                 self._tell_to_stop(record)
                 self._refuse_when_closing()
-            if service.is_ready(installation):
+            if service.is_ready(installation, folder):
                 with record.guard:
                     record.ready = True
                 return True
