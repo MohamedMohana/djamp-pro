@@ -38,7 +38,7 @@ export interface ProjectEnvironment {
   /** Whether this start built the environment or changed it. */
   created: boolean;
   python: string;
-  /** A file of the project, an environment it ran in before, or "code". */
+  /** A file of the project, an environment it ran in before, or "code". Empty in some older records. */
   source: string;
   packages: number;
   /** Packages the project needs but does not declare. */

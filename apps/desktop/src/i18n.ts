@@ -32,7 +32,8 @@ function describeSource(
   source: string,
   words: { code: string; conda: (name: string) => string; folder: (name: string) => string; file: (name: string) => string },
 ): string {
-  if (source === 'code') {
+  // Without a source there was no list either, so the code decided.
+  if (!source || source === 'code') {
     return words.code;
   }
   const [, conda] = /^conda environment (.+)$/.exec(source) ?? [];
@@ -563,13 +564,18 @@ const enMessages = {
     modulesTitle: 'DJAMP PRO didn’t install everything the project imports',
     modulesText: (names: string[], file: string) =>
       `It doesn’t know which packages these modules come from: ${names.join(', ')}. If the project needs them, add their packages to ${file}, then restart it.`,
+    modulesUv: (names: string[], file: string) =>
+      `It doesn’t know which packages these modules come from: ${names.join(', ')}. If the project needs them, add their packages with the command uv add in the folder of ${file}, then restart the project. Editing that file alone isn’t enough.`,
     addedTitle: 'DJAMP PRO installed packages that the project doesn’t list',
     addedText: (names: string[], file: string) =>
       `The app also needs ${listOf(names, ', ', ' and ')}, but ${file} doesn’t say so. Add ${names.length === 1 ? 'it' : 'them'} there, so that the project also runs on other computers.`,
+    addedUv: (names: string[], file: string) =>
+      `The app also needs ${listOf(names, ', ', ' and ')}, but ${file} doesn’t say so. Add ${names.length === 1 ? 'it' : 'them'} with the command uv add in the folder of that file, so that the project also runs on other computers.`,
     addedNoList: (names: string[], file: string) =>
       `The project has no list of its packages, so DJAMP PRO installed what its code uses: ${names.join(', ')}. Write them into ${file}, so that the project also runs on other computers.`,
     copyNames: 'Copy Names',
     openEditor: 'Open in Editor',
+    openTerminal: 'Open Terminal',
     setUp: 'Set Up',
     sharedPortTitle: (name: string) => `${iso(name)} uses the same port`,
     sharedPortText: (port: number) => `Both projects use port ${port}, so only one of them can run at a time.`,
@@ -1289,13 +1295,18 @@ const arMessages: Messages = {
     modulesTitle: 'لم يثبّت DJAMP PRO كل ما يستورده المشروع',
     modulesText: (names: string[], file: string) =>
       `لا يعرف إلى أي حزم تنتمي هذه الوحدات: ${names.map(ltr).join('، ')}. إن كان المشروع يحتاجها، فأضف حزمها إلى ${ltr(file)} ثم أعد تشغيله.`,
+    modulesUv: (names: string[], file: string) =>
+      `لا يعرف إلى أي حزم تنتمي هذه الوحدات: ${names.map(ltr).join('، ')}. إن كان المشروع يحتاجها، فأضف حزمها بالأمر ${ltr('uv add')} في المجلد الذي يحتوي على ${ltr(file)}، ثم أعد تشغيل المشروع. لا يكفي تعديل هذا الملف وحده.`,
     addedTitle: 'ثبّت DJAMP PRO حزمًا لا يذكرها المشروع',
     addedText: (names: string[], file: string) =>
       `يحتاج التطبيق أيضًا إلى ${listOf(names.map(ltr), '، ', ' و')}، لكن الملف ${ltr(file)} لا يذكر ذلك. أضفها إليه ليعمل المشروع على أجهزة أخرى أيضًا.`,
+    addedUv: (names: string[], file: string) =>
+      `يحتاج التطبيق أيضًا إلى ${listOf(names.map(ltr), '، ', ' و')}، لكن الملف ${ltr(file)} لا يذكر ذلك. أضفها بالأمر ${ltr('uv add')} في المجلد الذي يحتوي على هذا الملف، ليعمل المشروع على أجهزة أخرى أيضًا.`,
     addedNoList: (names: string[], file: string) =>
       `لا توجد في المشروع قائمة بحزمه، لذلك ثبّت DJAMP PRO ما تستخدمه شيفرته: ${names.map(ltr).join('، ')}. اكتبها في الملف ${ltr(file)} ليعمل المشروع على أجهزة أخرى أيضًا.`,
     copyNames: 'نسخ الأسماء',
     openEditor: 'فتح في المحرر',
+    openTerminal: 'فتح الطرفية',
     setUp: 'إعداد',
     sharedPortTitle: (name: string) => `يستخدم ${iso(name)} المنفذ نفسه`,
     sharedPortText: (port: number) => `يستخدم المشروعان المنفذ ${port}، لذلك يمكن تشغيل أحدهما فقط في الوقت نفسه.`,
