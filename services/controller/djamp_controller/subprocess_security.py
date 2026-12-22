@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .models import CommandResult
-from .paths import _is_relative_to, paths
+from .paths import _bundled_helper_path, _is_relative_to, paths
 
 _ALLOWED_SUBPROCESS_EXECUTABLES = {
     "brew",
@@ -61,7 +61,7 @@ _DISALLOWED_EXECUTABLE_ROOTS = (
 
 
 def _allowed_executable_roots(cwd: Path) -> List[Path]:
-    return [
+    roots = [
         cwd.expanduser().resolve(),
         paths()["home"].expanduser().resolve(),
         Path.home().expanduser().resolve(),
@@ -77,6 +77,12 @@ def _allowed_executable_roots(cwd: Path) -> List[Path]:
         Path("/opt/homebrew/bin"),
         Path("/opt/homebrew/opt"),
     ]
+    bundled_helper = _bundled_helper_path()
+    if bundled_helper is not None:
+        # An installed app lives in /Applications, which is not allowed above.
+        # Open only the directory that holds its helper and nothing else.
+        roots.append(bundled_helper.parent)
+    return roots
 
 
 def _disallowed_executable_roots() -> List[Path]:

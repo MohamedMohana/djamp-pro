@@ -202,4 +202,6 @@ export interface HelperStatus {
   label: string;
   standardHttpActive: boolean;
   standardHttpsActive: boolean;
+  /** The helper inside this app that Install Helper uses; null when running from a checkout. */
+  bundledHelperPath: string | null;
 }

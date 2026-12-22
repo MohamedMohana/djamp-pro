@@ -8,7 +8,7 @@ There are two ways to run DJAMP PRO on macOS: install the released app, or run i
 
 - macOS 13+ on Apple Silicon
 
-That is all the app itself needs. It ships with its own controller (the local service on `127.0.0.1:8765`), so Python, Node.js, and Rust are **not** required to start it.
+That is all the app itself needs. It ships with its own controller (the local service on `127.0.0.1:8765`) and the DJAMP Helper, so Python, Node.js, and Rust are **not** required.
 
 To run your projects you need a Python runtime for them, chosen per project:
 
@@ -64,9 +64,29 @@ xattr -dr com.apple.quarantine "/Applications/DJAMP PRO.app"
 
 If you would rather not do that, run DJAMP PRO from source instead (below).
 
-### Known limitation: the DJAMP Helper
+### Install the DJAMP Helper
 
-**Settings → Install Helper** builds the helper from source with the Rust toolchain, so it does not work in the released app yet. Without the helper, DJAMP PRO cannot update `/etc/hosts` or serve on ports 80 and 443. Until that is fixed, either run from source, or add your project domains to `/etc/hosts` yourself and open projects on the proxy port (`https://<your-domain>:8443`).
+DJAMP PRO runs without administrator rights. To update `/etc/hosts` and serve projects on ports 80 and 443 it uses a small background service, the DJAMP Helper, which you install once. Do this from an administrator account: the helper only accepts requests from administrators.
+
+1. In DJAMP PRO, open **Settings → DJAMP Helper** and choose **Install Helper**.
+2. Enter your password when macOS asks for it.
+
+The app contains the helper, so nothing is downloaded or compiled. Releases up to v1.2.11 do not contain it and cannot install it.
+
+The install adds two files, both owned by `root`:
+
+- `/Library/PrivilegedHelperTools/com.djamp.pro.helperd` is the helper, copied from `Contents/Resources/helper/djamp-priv-helper` inside the app.
+- `/Library/LaunchDaemons/com.djamp.pro.helperd.plist` tells macOS to keep the helper running, as `root`, from startup.
+
+To confirm that the installed helper is the one from your app, compare their checksums. Both lines must show the same value:
+
+```bash
+shasum -a 256 "/Applications/DJAMP PRO.app/Contents/Resources/helper/djamp-priv-helper" /Library/PrivilegedHelperTools/com.djamp.pro.helperd
+```
+
+Updating the app does not update an installed helper. To switch to the helper of a new version, choose **Uninstall Helper** and then **Install Helper**. Before you delete the app, uninstall the helper too (see [`UNINSTALL.md`](UNINSTALL.md)).
+
+If you would rather not install it, add your project domains to `/etc/hosts` yourself and open projects on the proxy port (`https://<your-domain>:8443`).
 
 ## Install from source
 
@@ -88,7 +108,13 @@ services/controller/.venv/bin/python -m pip install -r services/controller/requi
 npm run dev
 ```
 
-When run this way the app starts the controller from `services/controller` with that virtualenv.
+When run this way the app starts the controller from `services/controller` with that virtualenv, and **Install Helper** first builds the helper from `services/priv-helper`, which needs `cargo`.
+
+If your `cargo` comes from `rustup`, that build currently fails with "Executable is not permitted: rustup". Until this is fixed, start the app with the toolchain's own directory first on `PATH`:
+
+```bash
+PATH="$(dirname "$(rustup which cargo)"):$PATH" npm run dev
+```
 
 ## Verify app health
 

@@ -59,17 +59,18 @@ jobs:
           npm ci
           npm --prefix apps/desktop ci
 
-      # Freezes the controller (scripts/build-controller.sh), then bundles it
-      # into the app.
+      # Freezes the controller (scripts/build-controller.sh), builds the
+      # privileged helper (scripts/build-helper.sh), then bundles both into the
+      # app.
       - name: Build app bundle
         env:
           DJAMP_BUILD_PYTHON: ${{ steps.python.outputs.python-path }}
         run: npm --prefix apps/desktop run tauri:build
 
       # Runs for tags and for manual dry runs alike, before anything is
-      # uploaded or published: a build whose app cannot start its controller
-      # must fail here. On a tag, the version the controller reports must also
-      # be the version being released.
+      # uploaded or published: a build whose app cannot start its controller, or
+      # has no helper to install, must fail here. On a tag, the version the
+      # controller reports must also be the version being released.
       - name: Verify the packaged app starts its controller
         run: |
           set -euo pipefail

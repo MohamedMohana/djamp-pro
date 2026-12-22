@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import platform
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .models import CommandResult
-from .paths import _repo_root, paths
+from .paths import APP_NAME, _bundled_helper_path, _repo_root, paths
 from .subprocess_security import _find_allowed_executable, _run_blocking
 
 MANAGED_PF_BEGIN = "# BEGIN DJAMP PRO PF"
@@ -25,6 +26,7 @@ MACOS_HELPER_LABEL = "com.djamp.pro.helperd"
 MACOS_HELPER_SOCKET = Path("/var/run/djamp-pro/helper.sock")
 MACOS_HELPER_BIN = Path("/Library/PrivilegedHelperTools/com.djamp.pro.helperd")
 MACOS_HELPER_PLIST = Path(f"/Library/LaunchDaemons/{MACOS_HELPER_LABEL}.plist")
+MACOS_HELPER_OWNER = ("root", "wheel")
 
 
 def _run_with_macos_elevation(command: List[str], cwd: Optional[Path] = None) -> CommandResult:
@@ -184,7 +186,7 @@ def _disable_macos_pf_redirect_impl() -> CommandResult:
         return CommandResult(success=True, output="PF redirect already disabled")
 
     script_parts: List[str] = []
-    script_parts.append(f"rm -f {shlex.quote(str(anchor_path))}")
+    script_parts.append(f"/bin/rm -f {shlex.quote(str(anchor_path))}")
     if needs_conf_update:
         script_parts.append(f"/usr/bin/install -m 644 {shlex.quote(str(staged_pf_conf))} {shlex.quote(str(pf_conf))}")
     script_parts.append(f"/sbin/pfctl -f {shlex.quote(str(pf_conf))}")
@@ -206,6 +208,10 @@ def _priv_helper_binary() -> Optional[Path]:
         candidate = Path(env_path).expanduser()
         if candidate.exists():
             return candidate
+
+    bundled = _bundled_helper_path()
+    if bundled is not None:
+        return bundled if bundled.is_file() else None
 
     repo_root = _repo_root()
     candidates = [
@@ -285,13 +291,70 @@ def _build_macos_helper_binary() -> Tuple[Optional[Path], CommandResult]:
     return binary, CommandResult(success=True, output="Helper binary built")
 
 
+def _helper_binary_to_install() -> Tuple[Optional[Path], CommandResult]:
+    """The binary that Install Helper puts in place as root.
+
+    A packaged app installs the helper it ships and a checkout builds its own.
+    Neither falls back to the other, and DJAMP_PRIV_HELPER is ignored: that
+    variable only picks the binary for hosts updates that run without root.
+    """
+    bundled = _bundled_helper_path()
+    if bundled is None:
+        return _build_macos_helper_binary()
+    if not bundled.is_file():
+        return None, CommandResult(
+            success=False,
+            error=f"This copy of {APP_NAME} does not contain the DJAMP Helper ({bundled}). Download the app again.",
+        )
+    return bundled, CommandResult(success=True, output="Using the helper shipped with the app")
+
+
+def _render_macos_helper_install_script(
+    staged_binary: Path, binary_sha256: str, staged_plist: Path, plist_sha256: str
+) -> str:
+    """The shell script that installs the staged files as root.
+
+    The staged files belong to the user and lie there while macOS waits for an
+    administrator password, so any program running as that user could change
+    them in the meantime. Root therefore copies their data into a directory only
+    root can write to, checks those copies, and installs them. The checksums are
+    part of the command being approved and cannot be changed along with the files.
+    """
+    owner, group = MACOS_HELPER_OWNER
+    tools_dir = shlex.quote(str(MACOS_HELPER_BIN.parent))
+    installed_binary = shlex.quote(str(MACOS_HELPER_BIN))
+    installed_plist = shlex.quote(str(MACOS_HELPER_PLIST))
+    steps = [
+        "set -e",
+        # Missing on a Mac where nothing has installed a privileged helper yet.
+        f"/bin/mkdir -p -m 1755 {tools_dir}",
+        f"work=$(/usr/bin/mktemp -d {tools_dir}/.djamp-install.XXXXXX)",
+        """trap '/bin/rm -rf "$work"' EXIT""",
+        # cat copies data only. install(1) also copies access rules, which could
+        # leave the installed helper writable, and the download (quarantine) flag.
+        f'/bin/cat {shlex.quote(str(staged_binary))} > "$work/helper"',
+        f'/bin/cat {shlex.quote(str(staged_plist))} > "$work/plist"',
+        f'(echo "{binary_sha256}  $work/helper"; echo "{plist_sha256}  $work/plist")'
+        " | /usr/bin/shasum -a 256 -c >/dev/null"
+        ' || { echo "Could not verify the helper files. Nothing was installed." >&2; exit 1; }',
+        f'/usr/bin/install -m 755 -o {owner} -g {group} "$work/helper" {installed_binary}',
+        f'/usr/bin/install -m 644 -o {owner} -g {group} "$work/plist" {installed_plist}',
+        f"/bin/launchctl bootout system {installed_plist} >/dev/null 2>&1 || true",
+        f"/bin/launchctl bootstrap system {installed_plist}",
+        # Not `kickstart -k`: bootstrap has just started the new helper, and launchd
+        # waits ten seconds before it starts a killed service again.
+        f"/bin/launchctl kickstart system/{shlex.quote(MACOS_HELPER_LABEL)}",
+    ]
+    return "; ".join(steps)
+
+
 def _install_macos_helper_impl() -> CommandResult:
     if platform.system() != "Darwin":
         return CommandResult(success=False, error="Helper install is only implemented for macOS")
 
-    binary, build_result = _build_macos_helper_binary()
-    if not build_result.success or not binary:
-        return build_result
+    binary, binary_result = _helper_binary_to_install()
+    if not binary_result.success or not binary:
+        return binary_result
 
     # Stage install artifacts under /tmp to avoid macOS privacy restrictions
     # when privileged shell reads files from user folders like Documents/Desktop.
@@ -300,9 +363,10 @@ def _install_macos_helper_impl() -> CommandResult:
     staged_plist = stage_dir / f"{MACOS_HELPER_LABEL}.plist"
 
     try:
-        shutil.copy2(binary, staged_binary)
-        staged_binary.chmod(0o755)
-        staged_plist.write_text(_render_macos_helper_plist(), encoding="utf-8")
+        binary_data = binary.read_bytes()
+        plist_data = _render_macos_helper_plist().encode("utf-8")
+        staged_binary.write_bytes(binary_data)
+        staged_plist.write_bytes(plist_data)
     except Exception as exc:
         try:
             shutil.rmtree(stage_dir, ignore_errors=True)
@@ -310,15 +374,17 @@ def _install_macos_helper_impl() -> CommandResult:
             pass
         return CommandResult(success=False, error=f"Unable to stage helper install files: {exc}")
 
-    script_parts = [
-        f"/usr/bin/install -m 755 -o root -g wheel {shlex.quote(str(staged_binary))} {shlex.quote(str(MACOS_HELPER_BIN))}",
-        f"/usr/bin/install -m 644 -o root -g wheel {shlex.quote(str(staged_plist))} {shlex.quote(str(MACOS_HELPER_PLIST))}",
-        f"/bin/launchctl bootout system {shlex.quote(str(MACOS_HELPER_PLIST))} >/dev/null 2>&1 || true",
-        f"/bin/launchctl bootstrap system {shlex.quote(str(MACOS_HELPER_PLIST))}",
-        f"/bin/launchctl kickstart -k system/{shlex.quote(MACOS_HELPER_LABEL)}",
-    ]
-    script = "set -e; " + " && ".join(script_parts)
-    elevated = _run_with_macos_elevation(["/bin/sh", "-c", script], cwd=stage_dir)
+    script = _render_macos_helper_install_script(
+        staged_binary,
+        hashlib.sha256(binary_data).hexdigest(),
+        staged_plist,
+        hashlib.sha256(plist_data).hexdigest(),
+    )
+    # Start root's script with an empty environment: it runs shasum, a Perl
+    # script, and Perl loads code that environment variables point it to. No cwd,
+    # because that would put a `cd` in front, where a shell function exported by
+    # the user could take its place.
+    elevated = _run_with_macos_elevation(["/usr/bin/env", "-i", "/bin/sh", "-c", script])
 
     try:
         shutil.rmtree(stage_dir, ignore_errors=True)
@@ -356,9 +422,9 @@ def _uninstall_macos_helper_impl() -> CommandResult:
 
     script_parts = [
         f"/bin/launchctl bootout system {shlex.quote(str(MACOS_HELPER_PLIST))} >/dev/null 2>&1 || true",
-        f"rm -f {shlex.quote(str(MACOS_HELPER_PLIST))}",
-        f"rm -f {shlex.quote(str(MACOS_HELPER_BIN))}",
-        "rm -rf /var/run/djamp-pro >/dev/null 2>&1 || true",
+        f"/bin/rm -f {shlex.quote(str(MACOS_HELPER_PLIST))}",
+        f"/bin/rm -f {shlex.quote(str(MACOS_HELPER_BIN))}",
+        "/bin/rm -rf /var/run/djamp-pro >/dev/null 2>&1 || true",
     ]
     script = "set -e; " + " && ".join(script_parts)
     elevated = _run_with_macos_elevation(["/bin/sh", "-c", script], cwd=paths()["home"])
