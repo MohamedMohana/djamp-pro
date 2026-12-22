@@ -624,7 +624,7 @@ export function createMockApi(): DjampApi {
       await delay(600);
       return done('accepting connections');
     },
-    getDatabaseAdminUrl: async (id) => ({ url: `https://${find(id).domain}/phpmyadmin/` }),
+    getDatabaseAdminUrl: async (id) => ({ url: `http://127.0.0.1:8765/api/databases/${find(id).id}/admin?key=mock` }),
     getLogs: async (id, source) => {
       await delay(180);
       const project = find(id);

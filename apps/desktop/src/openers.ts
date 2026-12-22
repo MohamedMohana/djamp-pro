@@ -64,18 +64,15 @@ export function useOpeners(): Openers {
       terminal: (project) => attempt(() => api.openShell(project.id), t.project.openTerminalFailed),
       databaseShell: (project) =>
         attempt(() => api.openDatabaseShell(project.id), t.general.dbShellFailed, t.general.dbShellFailedNext),
-      databaseAdmin: async (project) => {
-        let url = computeProjectUrl(project, await readProxyStatus(), '/phpmyadmin/');
-        try {
-          url = (await api.getDatabaseAdminUrl(project.id))?.url || url;
-        } catch (error) {
-          console.error('Failed to resolve the database admin address, using the computed one:', error);
-        }
-        if (!(await openPage(url))) {
-          await copyText(url);
-          toast.info(t.general.dbAdminManual, url);
-        }
-      },
+      databaseAdmin: (project) =>
+        attempt(async () => {
+          // The address contains a key, so only the controller can give it.
+          const { url } = await api.getDatabaseAdminUrl(project.id);
+          if (!(await openPage(url))) {
+            await copyText(url);
+            toast.info(t.general.dbAdminManual, url);
+          }
+        }, t.general.dbAdminFailed),
       page: openPage,
     };
   }, [t, toast]);
