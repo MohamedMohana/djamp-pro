@@ -117,7 +117,7 @@ const DEFINITIONS: Definition[] = [
     port: 6343,
     formulas: ['mohamedmohana/djamp/qdrant'],
     own: true,
-    size: [40, 120],
+    size: [40, 95],
     latest: version('1.21.0'),
     scheme: 'http',
     python: (url) =>
@@ -143,7 +143,7 @@ const DEFINITIONS: Definition[] = [
     port: 9210,
     formulas: ['opensearch'],
     size: [450, 840],
-    latest: version('3.9.0', {
+    latest: version('3.10.1', {
       features: [{ id: 'knn', name: 'Vector search', available: false, version: '' }],
     }),
     scheme: 'http',
@@ -368,8 +368,10 @@ export function createMockLocalServices({ is, delay, controller, refuse }: Tools
     job.step = 'preparing';
     print(`$ brew install ${names}`);
     await delay(1_500);
-    job.step = 'downloading';
-    print(`==> Fetching downloads for: ${names}`);
+    if (!cancelled()) {
+      job.step = 'downloading';
+      print(`==> Fetching downloads for: ${names}`);
+    }
     while (!cancelled() && job.downloadedMegabytes < job.downloadMegabytes) {
       await delay(400);
       job.downloadedMegabytes = Math.min(
@@ -391,6 +393,10 @@ export function createMockLocalServices({ is, delay, controller, refuse }: Tools
     job.step = 'installing';
     print(`==> Pouring ${job.formulas[0]}--${latest.version}.arm64_tahoe.bottle.tar.gz`);
     await delay(2_500);
+    if (cancelled()) {
+      end(null);
+      return;
+    }
     print(`==> Summary\n/opt/homebrew/Cellar/${job.formulas[0]}/${latest.version}`);
     job.formulas = [];
     job.command = '';
