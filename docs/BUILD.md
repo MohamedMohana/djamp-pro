@@ -60,6 +60,12 @@ scripts/smoke-test-app.sh "apps/desktop/src-tauri/target/release/bundle/dmg/<nam
 
 The script copies the app out of the disk image into a temporary directory, launches it with a temporary data directory (`DJAMP_HOME`), and passes when `http://127.0.0.1:8765/health` reports the app's version from the controller inside that app, and the controller exits once the app is gone. Quit any running DJAMP PRO first: the test needs port 8765, and it refuses to run while the DJAMP Helper is active.
 
+```bash
+scripts/check-caddy-download.sh
+```
+
+This one starts the frozen controller as on a Mac that has never run DJAMP PRO, lets it download Caddy (about 17 MB), and opens a project's address through it. Everything it downloads is deleted at the end. The release workflow runs it too.
+
 ## Releases
 
 `.github/workflows/release.yml` builds the bundle on a `v*` tag, runs the check above, and only then publishes the `.dmg` and `SHA256SUMS.txt`. A build whose app cannot start its controller, or whose version does not match the tag, fails before anything is published.

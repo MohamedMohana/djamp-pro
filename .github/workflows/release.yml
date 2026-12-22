@@ -86,6 +86,11 @@ jobs:
           fi
           scripts/smoke-test-app.sh "${dmgs[0]}" "${version}"
 
+      # The app does not bring Caddy. It downloads it for the first project, which has to
+      # work on Macs that look nothing like this one.
+      - name: Verify the controller can download Caddy
+        run: scripts/check-caddy-download.sh
+
       - name: Create checksums
         run: |
           set -euo pipefail

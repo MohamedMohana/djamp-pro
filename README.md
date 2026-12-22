@@ -196,7 +196,7 @@ For the PostgreSQL workflow it:
 
 You start PostgreSQL, MySQL, Redis, Qdrant, Chroma, and OpenSearch under **Databases** in the sidebar, and install them there with Homebrew. [Local services](docs/SERVICES.md) explains how to connect, and where their data is.
 
-**Web DB admin** is exposed on the project domain (path-style routing: `/phpmyadmin/`, `/phpMyAdmin/`, `/phpMyAdmin5/`) and requires the project to be running.
+**Web DB admin** opens in your browser from the project in the app, and requires the project to be running. Its address contains a key that changes every time DJAMP PRO starts, so open it from the app instead of bookmarking it.
 
 </details>
 

@@ -2,7 +2,7 @@ import type { HelperStatus, Project, ProxyStatus } from '../types';
 
 // When the proxy (or the privileged standard-ports forwarder) is not active on
 // 80/443, the domain is only reachable on the explicit proxy port.
-export function computeProjectUrl(project: Project, status: ProxyStatus | null, path = ''): string {
+export function computeProjectUrl(project: Project, status: ProxyStatus | null): string {
   const protocol = project.httpsEnabled ? 'https' : 'http';
   let host = project.domain;
   if (status) {
@@ -12,7 +12,7 @@ export function computeProjectUrl(project: Project, status: ProxyStatus | null, 
       host = `${project.domain}:${proxyPort(project, status)}`;
     }
   }
-  return `${protocol}://${host}${path}`;
+  return `${protocol}://${host}`;
 }
 
 export function proxyPort(project: Project, status: ProxyStatus): number {
