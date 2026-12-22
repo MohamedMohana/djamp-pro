@@ -177,6 +177,12 @@ def _render_caddyfile(projects: List[Project]) -> str:
     lines: List[str] = [
         "# DJAMP PRO managed Caddyfile",
         "{",
+        # Whoever reaches Caddy's control port can change all of this, and browsers reach it
+        # for any website. With this line Caddy only listens to requests that name the port
+        # itself as their origin, as its own commands `reload` and `stop` do.
+        "  admin {",
+        "    enforce_origin",
+        "  }",
         f"  http_port {settings.proxyHttpPort}",
         f"  https_port {settings.proxyPort}",
         "  log {",

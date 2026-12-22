@@ -7,7 +7,8 @@
 # Starts the frozen controller (by default the one scripts/build-controller.sh made) as on
 # a new Mac: with an empty data directory, and without the certificates of the Python it was
 # built with. Then it adds a project and starts the proxy. The check passes when the
-# controller has downloaded Caddy (about 17 MB) and Caddy answers at the project's address.
+# controller has downloaded Caddy (about 17 MB), Caddy answers at the project's address, and
+# only the controller can change Caddy's settings.
 #
 # The release workflow runs this before publishing. macOS only.
 
@@ -99,5 +100,14 @@ code="$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' \
   --cacert "$work_dir/data/certs/ca/djamp-pro-root-ca.crt" \
   --resolve check.test:8443:127.0.0.1 https://check.test:8443/)"
 [[ "$code" == "502" ]] || fail "https://check.test:8443 answered with $code instead of 502"
+
+# The running Caddy takes new settings from the controller, and from nobody else.
+answer="$(curl -fsS --max-time 60 -X POST "$api/api/proxy/reload")"
+case "$answer" in
+  *'Caddy reloaded'*) ;;
+  *) fail "the controller could not change the settings of the running Caddy: $answer" ;;
+esac
+code="$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' http://127.0.0.1:2019/config/)"
+[[ "$code" == "403" ]] || fail "Caddy's control port answered with $code instead of 403"
 
 echo "PASS: the controller downloads Caddy, and Caddy serves a project"

@@ -40,6 +40,12 @@ def test_a_projects_domain_leads_to_the_project_only(https) -> None:
     assert forwarded == ["reverse_proxy 127.0.0.1:8001"]
 
 
+def test_only_caddys_own_commands_may_change_its_settings() -> None:
+    ensure_dirs()
+    options = proxy._render_caddyfile([]).split("\n}\n")[0]
+    assert "\n  admin {\n    enforce_origin\n  }\n" in options
+
+
 # Downloading Caddy
 
 
