@@ -24,7 +24,6 @@ import { createMockLocalServices } from './mockLocalServices';
  *   long-start         a start installs the project's packages first, for 20 seconds
  *   install-fails      a start fails because the project's packages contradict each other
  *   offline            a start fails because packages cannot be downloaded
- *   no-postgres        a PostgreSQL project does not start because PostgreSQL is not installed
  *   unlisted-packages  a start works, and installs packages that the project does not list
  *   unknown-modules    a start works, but leaves out modules that no known package provides
  *   certificate-fails  a start works, but cannot create the project's certificate
@@ -38,7 +37,7 @@ import { createMockLocalServices } from './mockLocalServices';
  *   no-ca              the root certificate is not trusted; installing it works
  *   ca-fails           the root certificate is not trusted; installing it fails
  *   no-homebrew        Homebrew is missing, and so are all databases
- *   db-none            no database is installed yet
+ *   db-none            no database is installed yet, so a PostgreSQL project does not start
  *   db-old             PostgreSQL 14 is installed, which pgvector does not support
  *   db-data            the PostgreSQL data needs a version that is not installed
  *   db-crashed         PostgreSQL ended on its own
@@ -370,10 +369,6 @@ export function createMockApi(): DjampApi {
   };
 
   const start = async (project: Project, wanted: () => boolean) => {
-    if (is('no-postgres') && project.database.type === 'postgres') {
-      await delay(500);
-      return refuse('PostgreSQL is not installed.');
-    }
     if (is('no-conda') && project.runtimeMode === 'conda') {
       await delay(500);
       return refuse('Conda runtime selected but `conda` is not in PATH');

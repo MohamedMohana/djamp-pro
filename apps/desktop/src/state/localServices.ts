@@ -121,9 +121,7 @@ export function createLocalServiceStore(api: LocalServicesApi): LocalServiceStor
     });
   };
 
-  /** Shows the answer to a request, unless a poll that began before it says something older. */
   const accept = (answer: LocalService | LocalServicesOverview) => {
-    poller?.invalidate();
     if ('services' in answer) {
       show(answer);
     } else if (state.overview) {
@@ -177,6 +175,7 @@ export function createLocalServiceStore(api: LocalServicesApi): LocalServiceStor
     await refresh();
   };
 
+  /** Reads the list again. A list that was asked for earlier is out of date by now. */
   const refresh = async () => {
     poller?.invalidate();
     await poller?.refresh();
