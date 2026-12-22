@@ -32,7 +32,7 @@ export interface FormContext {
 }
 
 /** The controller, and the services DJAMP PRO can run (docs/SERVICES.md). */
-const OWN_PORTS = [8765, 54329, 33069, 6389, 6343, 6344, 18000];
+const OWN_PORTS = [8765, 54329, 33069, 6389, 6343, 6344, 18000, 9210, 9310];
 const FIRST_PROJECT_PORT = 8001;
 
 const LABEL = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
