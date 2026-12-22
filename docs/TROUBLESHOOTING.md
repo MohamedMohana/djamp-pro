@@ -49,7 +49,7 @@ Its **Log** tab shows the end of its log. The full log is in `logs/database/` in
 ## 6) Runtime mode issues
 
 - `uv` mode: install `uv` (`brew install uv`). The project's log says which packages were installed and why a build failed.
-- A module is reported as not installed: DJAMP PRO does not know which package provides it. Add the package to the project's own list of packages, or to a new `requirements.txt` if it has none, and start again. See [Python environments](PYTHON_ENVIRONMENTS.md).
+- A module is reported as not installed: DJAMP PRO does not know which package provides it. Add the package to the project's own list of packages (with `uv add` if that is a `uv.lock`), or to a new `requirements.txt` if it has none, and start again. See [Python environments](PYTHON_ENVIRONMENTS.md).
 - The environment is broken: stop the project, delete its `.venv` folder, and start it again.
 - `conda` mode: ensure `conda` is installed and env name is valid, or click **Switch to uv** on the project's **Python** tab.
 - "Not in `PATH`" although it works in your terminal: the released app does not use your shell's `PATH`. See [Where the app looks for tools](INSTALL_MACOS.md#where-the-app-looks-for-tools).

@@ -26,6 +26,7 @@ import { createMockLocalServices } from './mockLocalServices';
  *   offline            a start fails because packages cannot be downloaded
  *   unlisted-packages  a start works, and installs packages that the project does not list
  *   unknown-modules    a start works, but leaves out modules that no known package provides
+ *   uv-lock            the projects that run with uv list their packages in a uv.lock
  *   certificate-fails  a start works, but cannot create the project's certificate
  *   crashed            a running project no longer answers
  *   stop-fails         every stop fails
@@ -231,6 +232,7 @@ export function createMockApi(): DjampApi {
     startedAt.set(projects[0].id, openedAt);
     proxyRunning = !is('proxy-down');
   }
+  const listFile = is('uv-lock') ? 'backend/uv.lock' : 'requirements.txt';
   if (!is('long-start', 'install-fails', 'offline', 'unlisted-packages')) {
     projects
       .filter((project) => project.runtimeMode === 'uv')
@@ -238,7 +240,7 @@ export function createMockApi(): DjampApi {
         environments.set(project.id, {
           created: true,
           python: '3.12',
-          source: 'requirements.txt',
+          source: listFile,
           packages: 31,
           added: [],
           notRecognized: is('unknown-modules') ? ['billing', 'reports_core'] : [],
@@ -331,7 +333,7 @@ export function createMockApi(): DjampApi {
           }
         : {
             python: '3.12',
-            source: 'requirements.txt',
+            source: listFile,
             packages: 31,
             added: is('unlisted-packages') ? ['pillow', 'python-dotenv'] : [],
           }),

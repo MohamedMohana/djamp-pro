@@ -209,6 +209,17 @@ def test_a_uv_project_is_synced_from_its_lock(build, uv: FakeUv) -> None:
     assert ["sync", "--frozen", "--inexact"] in uv.calls
 
 
+def test_a_uv_project_is_synced_again_when_its_lock_changes(build, uv: FakeUv) -> None:
+    (build.root / "uv.lock").touch()
+    (build.root / "pyproject.toml").write_text("[project]\nname='x'\n")
+    build()
+    build()
+    assert uv.count("sync") == 1
+    (build.root / "uv.lock").write_text("# written by `uv add`\n")
+    build()
+    assert uv.count("sync") == 2
+
+
 def test_a_lock_that_cannot_be_followed_does_not_stop_the_project(build, uv: FakeUv, monkeypatch) -> None:
     (build.root / "Pipfile").write_text('[packages]\ndjango = "*"\n')
     (build.root / "Pipfile.lock").write_text('{"default": {"django": {"version": "==1.0"}}}')
@@ -372,20 +383,92 @@ def test_a_stated_python_counts_for_more_than_the_old_environments(build, uv: Fa
     assert (result.python, result.source) == ("3.12", "conda environment shop")
 
 
-def test_an_interrupted_build_is_finished_the_same_way(build, uv: FakeUv, conda: Path, monkeypatch) -> None:
-    (build.root / "main.py").write_text(CODE)
-    previous = lambda: [("conda environment shop", conda)]  # noqa: E731
+def test_a_module_that_comes_with_another_package_is_not_reported(build, uv: FakeUv, monkeypatch) -> None:
+    (build.root / "main.py").write_text("import django, asgiref, acme_billing\n")
+    install = uv._install
 
-    def interrupted(arguments: List[str], env: Dict[str, str]) -> CommandResult:
+    def with_asgiref(arguments: List[str], env: Dict[str, str]) -> CommandResult:
+        _add_package(read_installed_packages(build.root / ".venv").site, "asgiref", "3.8.1")
+        return install(arguments, env)
+
+    monkeypatch.setattr(uv, "_install", with_asgiref)
+    result = build()
+    assert result.notRecognized == ["acme_billing"]
+    assert "asgiref" not in build.log[-1]
+
+
+def test_a_missing_part_of_a_shared_namespace_is_reported(build, uv: FakeUv) -> None:
+    (build.root / "requirements.txt").write_text("google\n")
+    assert build(needs=["google", "google.acme"]).notRecognized == ["google"]
+
+
+def _interrupt(build, uv: FakeUv, monkeypatch, moment: str, **changes) -> None:
+    """Start a build that is cut off before its first package, after it, or while the app loads."""
+
+    def cut_off(*_) -> CommandResult:
+        if moment == "after its first package":
+            _add_package(read_installed_packages(build.root / ".venv").site, "reportlab", "3.5.67")
         raise KeyboardInterrupt
 
     with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
-        patch.setattr(uv, "_install", interrupted)
-        build(previous=previous)
+        if moment != "while the app loads":
+            patch.setattr(uv, "_install", cut_off)
+        build(load=cut_off, **changes)
+
+
+@pytest.mark.parametrize("moment", ["before its first package", "after its first package", "while the app loads"])
+def test_an_interrupted_build_is_finished_the_same_way(
+    build, uv: FakeUv, conda: Path, monkeypatch, moment: str
+) -> None:
+    (build.root / "main.py").write_text(CODE)
+    previous = lambda: [("conda environment shop", conda)]  # noqa: E731
+    _interrupt(build, uv, monkeypatch, moment, previous=previous)
     result = build(previous=previous)
     assert (result.source, result.python) == ("conda environment shop", "3.8")
-    assert "django==4.2.14" in uv.requested
+    assert result.added == ["django", "psycopg2-binary", "reportlab"]
+    assert "based on the conda environment shop." in build.log[-1]
+    assert uv.requested.count("django==4.2.14") == 1, "Django keeps its version, and is installed once"
     assert uv.count("venv") == 1
+
+
+def test_an_interrupted_build_keeps_django_within_its_major_version(build, uv: FakeUv, monkeypatch) -> None:
+    (build.root / "settings.py").write_text('"""startproject\' using Django 3.2.5."""\nimport django, reportlab\n')
+    _interrupt(build, uv, monkeypatch, "after its first package")
+    compiled = uv.count("pip", "compile")
+    assert build().source == "code"
+    django = next(line for line in uv.requested if line.startswith("django"))
+    assert Requirement(django).specifier == Requirement("django>=3.2,<4").specifier
+    assert uv.count("pip", "compile") == compiled, "its Python is there, so none has to be found"
+
+
+def test_an_old_environment_is_still_followed_after_a_start_without_a_network(
+    build, uv: FakeUv, conda: Path, monkeypatch
+) -> None:
+    (build.root / "main.py").write_text(CODE)
+    changes = dict(previous=lambda: [("conda environment shop", conda)], needs=["django"])
+    _interrupt(build, uv, monkeypatch, "after its first package", previous=changes["previous"])
+    with monkeypatch.context() as patch, pytest.raises(EnvironmentFailure, match="could not install django"):
+        patch.setattr(uv, "refuse", lambda arguments: "error: Could not connect")
+        patch.setattr(uv, "broken", {"django", "psycopg2-binary", "reportlab"})
+        build(**changes)
+    uv.requested.clear()
+    assert build(**changes).source == "conda environment shop"
+    assert "django==4.2.14" in uv.requested
+
+
+def test_what_the_user_changes_after_a_failed_start_stays(build, uv: FakeUv, conda: Path) -> None:
+    (build.root / "main.py").write_text(CODE + "import MySQLdb\n")
+    uv.broken = {"mysqlclient"}
+    changes = dict(previous=lambda: [("conda environment shop", conda)], needs=["django", "MySQLdb"])
+    with pytest.raises(EnvironmentFailure, match="could not install mysqlclient"):
+        build(**changes)
+    requested = list(uv.requested)
+    site = read_installed_packages(build.root / ".venv").site
+    shutil.rmtree(site / "django-4.2.14.dist-info")
+    _add_package(site, "django", "4.2.16")
+    _add_package(site, "mysqlclient", "2.1.1")
+    assert build(**changes).source == "conda environment shop"
+    assert uv.requested == requested, "everything is there, so nothing is installed"
 
 
 def test_the_driver_the_project_already_has_is_kept(build, uv: FakeUv, conda: Path) -> None:
@@ -555,19 +638,26 @@ def test_notes_about_a_deleted_project_go_away(build) -> None:
 
 
 @pytest.mark.parametrize(
-    ("source", "origin", "file"),
+    ("source", "origin", "advice"),
     [
-        ("code", "the project's code", "requirements.txt"),
-        ("conda environment shop", "the conda environment shop", "requirements.txt"),
-        (".venv folder", "the .venv folder", "requirements.txt"),
-        ("requirements.txt", "requirements.txt", "requirements.txt"),
-        ("requirements/local.txt", "requirements/local.txt", "requirements/local.txt"),
-        ("pyproject.toml", "pyproject.toml", "pyproject.toml"),
-        ("uv.lock", "uv.lock", "pyproject.toml"),
-        ("backend/uv.lock", "backend/uv.lock", "backend/pyproject.toml"),
+        ("code", "the project's code", "to requirements.txt."),
+        ("conda environment shop", "the conda environment shop", "to requirements.txt."),
+        (".venv folder", "the .venv folder", "to requirements.txt."),
+        ("requirements.txt", "requirements.txt", "to requirements.txt."),
+        ("requirements/local.txt", "requirements/local.txt", "to requirements/local.txt."),
+        ("pyproject.toml", "pyproject.toml", "to pyproject.toml."),
+        # `uv sync --frozen` installs what uv.lock says, whatever pyproject.toml asks for.
+        ("uv.lock", "uv.lock", "with `uv add` in the folder of pyproject.toml. Editing that file alone is not enough."),
+        (
+            "backend/uv.lock",
+            "backend/uv.lock",
+            "with `uv add` in the folder of backend/pyproject.toml. Editing that file alone is not enough.",
+        ),
+        # Saved after a build that was interrupted, by versions that did not note the source in time.
+        ("", "the project's code", "to requirements.txt."),
     ],
 )
-def test_the_summary_says_what_was_not_installed(source: str, origin: str, file: str) -> None:
+def test_the_summary_says_what_was_not_installed(source: str, origin: str, advice: str) -> None:
     text = describe(ProjectEnvironment(python="3.11", packages=4, source=source, notRecognized=["acme", "zeta"]))
     assert text.startswith(f"Environment ready: Python 3.11 with 4 packages, based on {origin}.")
-    assert text.endswith(f"acme, zeta. If the app needs them, add their packages to {file}.")
+    assert text.endswith(f"acme, zeta. If the app needs them, add their packages {advice}")

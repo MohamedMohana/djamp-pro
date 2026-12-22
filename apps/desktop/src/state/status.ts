@@ -42,10 +42,20 @@ export interface StartWarnings {
   proxy?: string;
   /** The proxy runs, but ports 80 and 443 could not be taken. */
   ports?: string;
-  /** Modules that were not installed, and the file their packages belong in. */
-  modules?: { names: string[]; file: string };
-  /** Packages this start installed although the project does not list them, and the file they belong in. */
-  added?: { names: string[]; file: string; hasList: boolean };
+  /** Modules that were not installed, and where their packages belong. */
+  modules?: { names: string[] } & PackageList;
+  /** Packages this start installed although the project does not list them, and where they belong. */
+  added?: { names: string[]; hasList: boolean } & PackageList;
+}
+
+/** Where a project lists its packages. */
+interface PackageList {
+  file: string;
+  /**
+   * Whether packages are added with `uv add` instead of by editing the file: the
+   * controller installs what the uv.lock beside it says, and only uv writes that.
+   */
+  uvAdd: boolean;
 }
 
 export type StartResult = Awaited<ReturnType<DjampApi['startProject']>>;
@@ -115,12 +125,13 @@ export function isAlreadyRunning(message: string): boolean {
  * will do for a missing package: the controller follows the first list it finds,
  * so a new requirements.txt would take the place of a list that is elsewhere.
  */
-function packageListOf({ source }: ProjectEnvironment): string | undefined {
-  if (source === 'code' || /^conda environment | folder$/.test(source)) {
+function packageListOf({ source }: ProjectEnvironment): PackageList | undefined {
+  if (!source || source === 'code' || /^conda environment | folder$/.test(source)) {
     return undefined;
   }
   // uv writes its lock file itself, from the pyproject.toml beside it.
-  return source.replace(/uv\.lock$/, 'pyproject.toml');
+  const file = source.replace(/(^|\/)uv\.lock$/, '$1pyproject.toml');
+  return { file, uvAdd: file !== source };
 }
 
 export function startWarnings(result: StartResult | null | undefined): StartWarnings | undefined {
@@ -129,8 +140,8 @@ export function startWarnings(result: StartResult | null | undefined): StartWarn
   const certificate = result?.certificateWarning ?? '';
   const ports = result?.proxy?.success ? (result.proxy.warning ?? '') : '';
   const environment = result?.environment;
-  const packageList = environment && packageListOf(environment);
-  const file = packageList ?? 'requirements.txt';
+  const ownList = environment && packageListOf(environment);
+  const list = ownList ?? { file: 'requirements.txt', uvAdd: false };
 
   const warnings: StartWarnings = {
     // Whether the root certificate is trusted and the helper runs is known at any time, not only here.
@@ -138,11 +149,11 @@ export function startWarnings(result: StartResult | null | undefined): StartWarn
     ports: ports && !/Helper is not installed/.test(ports) ? ports : undefined,
     hosts: failure(result?.hosts),
     proxy: failure(result?.proxy),
-    modules: environment?.notRecognized.length ? { names: environment.notRecognized, file } : undefined,
+    modules: environment?.notRecognized.length ? { names: environment.notRecognized, ...list } : undefined,
     // Every later start repeats these, but they are only news when something was installed.
     added:
       environment?.created && environment.added.length
-        ? { names: environment.added, file, hasList: packageList !== undefined }
+        ? { names: environment.added, ...list, hasList: ownList !== undefined }
         : undefined,
   };
   return Object.values(warnings).some((value) => value !== undefined) ? warnings : undefined;

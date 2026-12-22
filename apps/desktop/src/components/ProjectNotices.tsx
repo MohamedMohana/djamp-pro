@@ -357,26 +357,31 @@ export default function ProjectNotices({
     );
   }
 
+  /** Where packages are added to the project's list: in Terminal with uv, otherwise in the file itself. */
+  const openList = (uvAdd: boolean) => (
+    <Button size="sm" onClick={() => void (uvAdd ? open.terminal(project) : open.editor(project))}>
+      {uvAdd ? words.openTerminal : words.openEditor}
+    </Button>
+  );
+
   if (running && warnings?.modules) {
+    const { names, file, uvAdd } = warnings.modules;
     notices.push(
       <Notice
         key="modules"
         tone="warn"
         title={words.modulesTitle}
         onDismiss={() => projectStore.dismissWarning(project.id, 'modules')}
-        actions={
-          <Button size="sm" onClick={() => void open.editor(project)}>
-            {words.openEditor}
-          </Button>
-        }
+        actions={openList(uvAdd)}
       >
-        {words.modulesText(warnings.modules.names, warnings.modules.file)}
+        {uvAdd ? words.modulesUv(names, file) : words.modulesText(names, file)}
       </Notice>,
     );
   }
 
   if (running && warnings?.added) {
-    const { names, file, hasList } = warnings.added;
+    const { names, file, uvAdd, hasList } = warnings.added;
+    const describe = uvAdd ? words.addedUv : hasList ? words.addedText : words.addedNoList;
     notices.push(
       <Notice
         key="added"
@@ -385,14 +390,13 @@ export default function ProjectNotices({
         onDismiss={() => projectStore.dismissWarning(project.id, 'added')}
         actions={
           <>
-            <CopyButton text={names.join('\n')} label={words.copyNames} labelled />
-            <Button size="sm" onClick={() => void open.editor(project)}>
-              {words.openEditor}
-            </Button>
+            {/* On one line after `uv add`: Terminal would take a second line for another command. */}
+            <CopyButton text={names.join(uvAdd ? ' ' : '\n')} label={words.copyNames} labelled />
+            {openList(uvAdd)}
           </>
         }
       >
-        {hasList ? words.addedText(names, file) : words.addedNoList(names, file)}
+        {describe(names, file)}
       </Notice>,
     );
   }

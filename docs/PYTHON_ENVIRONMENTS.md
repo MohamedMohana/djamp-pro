@@ -25,9 +25,13 @@ Without such an environment it installs current versions, and keeps Django withi
 
 ### When something is still missing
 
-Before the first start, DJAMP PRO loads the app once. If a package turns out to be missing, for example because `requirements.txt` is out of date, it is installed and the app is loaded again. Add such packages to your project's own list as well, so that other people get them too. After **Start**, the project's page names them, and **Copy Names** copies them for your list.
+Before the first start, DJAMP PRO loads the app once. If a package turns out to be missing, for example because `requirements.txt` is out of date, it is installed and the app is loaded again. Add such packages to your project's own list as well, so that other people get them too. After **Start**, the project's page names them, and **Copy Names** copies them for your list, or for [`uv add`](#when-the-list-is-a-uvlock).
 
 DJAMP PRO installs on its own only packages that are on its [list of known packages](../services/controller/djamp_controller/known_packages.py). It never guesses that a module called `billing` is the PyPI package `billing`: anyone can publish a package under such a name. Modules it does not know are named on the project's page after **Start** and in the project's log.
+
+### When the list is a `uv.lock`
+
+DJAMP PRO installs what `uv.lock` says, and only `uv` writes that file. Add packages with `uv add` in its folder, for example `uv add pillow`. That updates `pyproject.toml` and `uv.lock`. If you edit `pyproject.toml` yourself, run `uv lock` there afterwards; until then, **Start** does not know about the change.
 
 ## Which Python
 
@@ -53,7 +57,7 @@ To go back, choose **Conda environment** under **Runs with** on the same tab, th
 
 ## After the first start
 
-Later starts take no extra time while nothing has changed. When you edit the list of packages, or your code starts to use a new one, the next **Start** updates the environment. **Migrate**, **Collectstatic**, **Tests**, and the shell use the same environment.
+Later starts take no extra time while nothing has changed. When you edit the list of packages, or your code starts to use a new one, the next **Start** updates the environment. If the list is a `uv.lock`, [change it with `uv`](#when-the-list-is-a-uvlock). **Migrate**, **Collectstatic**, **Tests**, and the shell use the same environment.
 
 The first start of a project with large packages can take a minute or more, because they have to be downloaded and macOS checks each library the first time it is loaded. The project shows as starting for that time, and its log says what is being installed.
 

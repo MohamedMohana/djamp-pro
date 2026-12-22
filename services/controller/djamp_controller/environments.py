@@ -167,12 +167,19 @@ class EnvironmentBuilder:
             if record:
                 self.result = ProjectEnvironment.model_validate({**record["environment"], "notRecognized": []})
             before = self._installed_versions()
+            # Without a mark, the build ended before everything was installed. What is
+            # there may be anything, and the rest has to come from the same place.
+            unfinished = not before or not (record and record.get("mark"))
             declaration = find_declaration(self.directories, self.root)
             self.log("Preparing the project's uv environment")
             if declaration:
                 self._install_declared(declaration)
-            elif self._own and not before:
+            elif self._own and unfinished:
                 self._install_used()
+                # Without a network, for example, no old environment can be followed. The
+                # next start tries that again; otherwise packages are only added from now on.
+                if self.result.source != "code" or not self._failures:
+                    self._write_record("installed")
             elif self._own:
                 self._install_newly_used()
             else:
@@ -183,7 +190,9 @@ class EnvironmentBuilder:
 
             declared = declared_names(declaration) if declaration else set()
             self.result.added = [name for name in dict.fromkeys(self.result.added) if name not in declared]
-            self.result.notRecognized = sorted(set(self.result.notRecognized))
+            # Some come along with other packages, such as asgiref with Django.
+            unknown = {name for name in self.result.notRecognized if name in SHARED_NAMESPACES or not self._has(name)}
+            self.result.notRecognized = sorted(unknown)
             after = self._installed_versions()
             self.result.created = self._new or before != after
             self.result.packages = len(after)
@@ -259,7 +268,7 @@ class EnvironmentBuilder:
             accepted = SpecifierSet(f">={series},<{int(series.split('.')[0]) + 1}")
             lines = [f"django{accepted}" if line == "django" else line for line in lines]
         candidates = python_candidates(find_python_hint(self.directories), accepted, self.project.pythonVersion)
-        if lines:
+        if lines and not self.python.exists():
             candidates = [self._first_prebuilt(candidates, self._listed(lines)), *candidates]
         self._create(candidates)
         self._add(lines)
@@ -579,10 +588,20 @@ def _package_list(source: str) -> str:
     return re.sub(r"uv\.lock$", "pyproject.toml", source)
 
 
+def _how_to_add(source: str) -> str:
+    """How a project's missing packages are added to its list, after "add their packages"."""
+    file = _package_list(source)
+    if source == "uv.lock" or source.endswith("/uv.lock"):
+        # `uv sync --frozen` installs what the lock file says, and only uv writes that file.
+        return f"with `uv add` in the folder of {file}. Editing that file alone is not enough."
+    return f"to {file}."
+
+
 def describe(environment: ProjectEnvironment) -> str:
-    """One or two sentences for the user about the environment."""
+    """A few sentences for the user about the environment."""
     origin = environment.source
-    if origin == "code":
+    # Older records can lack the source, but only those of projects without a list.
+    if origin in ("", "code"):
         origin = "the project's code"
     elif origin.startswith("conda environment") or origin.endswith("folder"):
         origin = f"the {origin}"
@@ -590,7 +609,7 @@ def describe(environment: ProjectEnvironment) -> str:
     if environment.notRecognized:
         text += (
             " Not installed, because DJAMP PRO does not know which package provides them: "
-            f"{', '.join(environment.notRecognized)}. If the app needs them, add their packages to "
-            f"{_package_list(environment.source)}."
+            f"{', '.join(environment.notRecognized)}. If the app needs them, add their packages "
+            f"{_how_to_add(environment.source)}"
         )
     return text

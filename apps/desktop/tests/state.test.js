@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { messages } from '../src/i18n';
 import { createPoller } from '../src/state/poller';
 import { createProjectStore } from '../src/state/projects';
 import { canEndStart, displayedStatus, mainAction, startWarnings } from '../src/state/status';
@@ -269,6 +270,7 @@ test('packages are only news when a start installed something', () => {
   assert.deepEqual(startWarnings({ environment }).added, {
     names: ['pillow'],
     file: 'requirements.txt',
+    uvAdd: false,
     hasList: true,
   });
   assert.equal(startWarnings({ environment: { ...environment, created: false } }), undefined);
@@ -279,17 +281,34 @@ test('missing packages belong in the list the project has, never in a new one be
   const placeFor = (source) => {
     const environment = { created: true, python: '3.12', source, packages: 3, added: ['pillow'], notRecognized: ['billing'] };
     const { added, modules } = startWarnings({ environment });
-    assert.equal(added.file, modules.file);
-    return [added.file, added.hasList];
+    assert.deepEqual([added.file, added.uvAdd], [modules.file, modules.uvAdd]);
+    return [added.file, added.hasList, added.uvAdd];
   };
   for (const file of ['requirements.txt', 'backend/requirements.txt', 'requirements/local.txt', 'pyproject.toml', 'Pipfile', 'environment.yml']) {
-    assert.deepEqual(placeFor(file), [file, true]);
+    assert.deepEqual(placeFor(file), [file, true, false]);
   }
-  assert.deepEqual(placeFor('uv.lock'), ['pyproject.toml', true]);
-  assert.deepEqual(placeFor('backend/uv.lock'), ['backend/pyproject.toml', true]);
-  for (const source of ['code', 'conda environment web', 'venv folder']) {
-    assert.deepEqual(placeFor(source), ['requirements.txt', false]);
+  // An empty source comes from a record saved after a build that was interrupted.
+  for (const source of ['code', 'conda environment web', 'venv folder', '']) {
+    assert.deepEqual(placeFor(source), ['requirements.txt', false, false]);
   }
+  // What uv.lock does not say is not installed, and only uv writes that file.
+  assert.deepEqual(placeFor('uv.lock'), ['pyproject.toml', true, true]);
+  assert.deepEqual(placeFor('backend/uv.lock'), ['backend/pyproject.toml', true, true]);
+});
+
+test('a uv project is told to use uv add, and in which folder', () => {
+  for (const { notices } of Object.values(messages)) {
+    for (const text of [notices.modulesUv(['billing'], 'backend/pyproject.toml'), notices.addedUv(['pillow'], 'backend/pyproject.toml')]) {
+      assert.match(text, /uv add/);
+      assert.match(text, /backend\/pyproject\.toml/);
+    }
+  }
+});
+
+test('an environment without a noted source is based on the code of the project', () => {
+  const summary = (source) => Object.values(messages).map(({ toasts }) => toasts.environment({ python: '3.12', packages: 9, source }));
+  assert.deepEqual(summary(''), summary('code'));
+  assert.notDeepEqual(summary('uv.lock'), summary('code'));
 });
 
 test('what the window knows from elsewhere is no warning of a start', () => {
