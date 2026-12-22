@@ -25,9 +25,9 @@ Without such an environment it installs current versions, and keeps Django withi
 
 ### When something is still missing
 
-Before the first start, DJAMP PRO loads the app once. If a package turns out to be missing, for example because `requirements.txt` is out of date, it is installed and the app is loaded again. Add such packages to your project's own list as well, so that other people get them too.
+Before the first start, DJAMP PRO loads the app once. If a package turns out to be missing, for example because `requirements.txt` is out of date, it is installed and the app is loaded again. Add such packages to your project's own list as well, so that other people get them too. After **Start**, the project's page names them, and **Copy Names** copies them for your list.
 
-DJAMP PRO installs on its own only packages that are on its [list of known packages](../services/controller/djamp_controller/known_packages.py). It never guesses that a module called `billing` is the PyPI package `billing`: anyone can publish a package under such a name. Modules it does not know are named in the message after **Start** and in the project's log.
+DJAMP PRO installs on its own only packages that are on its [list of known packages](../services/controller/djamp_controller/known_packages.py). It never guesses that a module called `billing` is the PyPI package `billing`: anyone can publish a package under such a name. Modules it does not know are named on the project's page after **Start** and in the project's log.
 
 ## Which Python
 
@@ -38,6 +38,12 @@ In this order:
 3. A version that suits the project's Django, and for which its packages come prebuilt. That is 3.11 unless something speaks against it.
 
 `uv` downloads that Python when needed. The environment is never built on a conda installation, so it keeps working when you update or remove Anaconda.
+
+## Moving a project from conda to uv
+
+Open the project's **Python** tab and click **Switch to uv**. While the project runs, the button is called **Switch to uv and Restart**. The next start builds the `uv` environment as described above, so the versions of the conda environment are used when the project has no list of its own.
+
+To go back, choose **Conda environment** under **Runs with** on the same tab, then save. DJAMP PRO remembers which conda environment the project used.
 
 ## What it does not touch
 

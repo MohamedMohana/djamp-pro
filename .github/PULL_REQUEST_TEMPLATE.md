@@ -18,6 +18,7 @@ Closes #<issue-number> (or N/A for maintenance).
 
 - [ ] `npm --prefix apps/desktop run lint`
 - [ ] `npm --prefix apps/desktop run typecheck`
+- [ ] `npm --prefix apps/desktop run test`
 - [ ] `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`
 - [ ] `cargo check --manifest-path services/priv-helper/Cargo.toml`
 - [ ] `services/controller/.venv/bin/python -m pytest services/controller/tests -q`

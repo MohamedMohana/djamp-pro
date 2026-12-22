@@ -40,6 +40,9 @@ jobs:
       - name: Typecheck
         run: npm --prefix apps/desktop run typecheck
 
+      - name: Test
+        run: npm --prefix apps/desktop run test
+
       - name: Build frontend
         run: npm --prefix apps/desktop run build
 
