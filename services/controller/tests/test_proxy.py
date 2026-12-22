@@ -107,7 +107,8 @@ def server(files, authority, monkeypatch) -> Iterator[None]:
         def log_message(self, *args) -> None:
             pass
 
-    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(authority.certificate, authority.key)
     running = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     running.socket = context.wrap_socket(running.socket, server_side=True)
