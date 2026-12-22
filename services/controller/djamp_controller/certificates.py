@@ -125,6 +125,12 @@ def _generate_certificate(domain: str, alt_domains: Optional[List[str]] = None) 
                 sans.append(cleaned)
 
     alt_lines = [f"DNS.{idx + 1} = {value}" for idx, value in enumerate(sans)]
+    site_extensions = [
+        "basicConstraints = critical,CA:FALSE",
+        "keyUsage = critical,digitalSignature,keyEncipherment",
+        "extendedKeyUsage = serverAuth",
+        "subjectAltName = @alt_names",
+    ]
     conf.write_text(
         "\n".join(
             [
@@ -137,10 +143,18 @@ def _generate_certificate(domain: str, alt_domains: Optional[List[str]] = None) 
                 f"CN = {primary}",
                 "",
                 "[v3_req]",
-                "basicConstraints = critical,CA:FALSE",
-                "keyUsage = critical,digitalSignature,keyEncipherment",
-                "extendedKeyUsage = serverAuth",
-                "subjectAltName = @alt_names",
+                *site_extensions,
+                "",
+                # What the root CA signs. The two key identifiers say which key the
+                # certificate is for and which key signed it. Clients that check
+                # certificates strictly, as Python does from 3.13 on, refuse a
+                # certificate without the second one. They are in a section of their
+                # own because a request cannot name its authority: `openssl req`
+                # stops at `authorityKeyIdentifier`.
+                "[v3_site]",
+                *site_extensions,
+                "subjectKeyIdentifier = hash",
+                "authorityKeyIdentifier = keyid,issuer",
                 "",
                 "[alt_names]",
                 *alt_lines,
@@ -180,7 +194,7 @@ def _generate_certificate(domain: str, alt_domains: Optional[List[str]] = None) 
             "365",
             "-sha256",
             "-extensions",
-            "v3_req",
+            "v3_site",
             "-extfile",
             str(conf),
         ],
