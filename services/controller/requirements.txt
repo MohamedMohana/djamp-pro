@@ -3,4 +3,4 @@ uvicorn[standard]>=0.24.0
 pydantic>=2.5.0
 packaging>=23.2
 PyYAML>=6.0
-tomli>=2.0; python_version < "3.11"
+tomli>=2.5.0; python_version < "3.11"
